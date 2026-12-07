@@ -2,7 +2,8 @@
 // Usage: PORT=<a port from `porter book`> node assets/video/capture-panel.mjs [path/to/porter]
 // Starts `porter daemon run` on PORT with its own PORTER_HOME and a copy of registry.yaml, replaces the panel's event
 // stream with a made-up snapshot (as tests/e2e/stand.ts does), so nothing of this machine is drawn, and writes
-// out/panel-a.png (with a process outside the registry on 3000), out/panel-b.png (without it) and out/panel.json.
+// out/panel-a.png (with a process outside the registry on 3000), out/panel-b.png (without it) and out/panel.js
+// (the stop button's and the row's boxes, which the scene reads as window.PANEL: a page opened as a file cannot fetch JSON).
 // The stop button is never clicked: a click would send a real stop to the daemon.
 import { spawn } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -100,7 +101,7 @@ try {
   const template = await waitForDaemon(`${base}api/snapshot`)
   const a = await shoot(browser, base, snapshot(template, true), 'panel-a.png')
   await shoot(browser, base, snapshot(template, false), 'panel-b.png')
-  writeFileSync(join(out, 'panel.json'), JSON.stringify({ width: WIDTH, height: HEIGHT, ...a }, null, 2) + '\n')
+  writeFileSync(join(out, 'panel.js'), `window.PANEL = ${JSON.stringify({ width: WIDTH, height: HEIGHT, ...a })}\n`)
   console.log('panel frames written to', out, JSON.stringify(a))
 } finally {
   await browser.close()

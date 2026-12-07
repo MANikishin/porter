@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Porter — README video scene</title>
+<!-- The README video: one 1280 x 720 SVG stage on one 30 s timeline. Opened as a file by render.mjs, which pauses every
+     animation at n / 30 s and screenshots #stage. Storyboard and timings: docs/superpowers/specs/2026-12-07-readme-video-design.md -->
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: #fef5e8; }
+  #stage { display: block; width: 1280px; height: 720px; }
+  .bob { animation: bob 1.2s ease-in-out infinite; }
+  @keyframes bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-4px) } }
+  .blink { transform-box: fill-box; transform-origin: center; animation: blink 3.1s infinite; }
+  @keyframes blink { 0%, 94%, 100% { transform: scaleY(1) } 97% { transform: scaleY(.1) } }
+  .spin { transform-box: fill-box; transform-origin: center; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  .qbob { animation: qbob .7s ease-in-out infinite alternate; }
+  @keyframes qbob { to { transform: translateY(-8px) } }
+  .jump { animation: jump .6s ease-in-out infinite alternate; }
+  @keyframes jump { to { transform: translateY(-26px) } }
+  .fill-box { transform-box: fill-box; transform-origin: center; }
+  .feet { transform-box: fill-box; transform-origin: 50% 100%; }
+  .view { transform-box: view-box; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg"></svg>
+<script src="lib.js"></script>
+<script src="out/panel.js" onerror="window.PANEL = null"></script>
+<script>
+const T = 30                                    // seconds in one loop
+const W = 360, H = 240, WX = [70, 460, 850], CX = WX.map((x) => x + W / 2)
+const $ = (id) => document.getElementById(id)
+
+// ---------- drawing ----------
+const urlText = (id, x, text) => `<text id="${id}" x="${x + 68}" y="59" font-family="JetBrains Mono" font-size="11" fill="${C.ink}" style="opacity:0">${text}</text>`
+const window_ = (i, body) => `${win('w' + i, WX[i], 40, W, H, '', body)}
+  <g id="off-${i}" transform="translate(${WX[i]} 40)"><rect x="1.5" y="31.5" width="${W - 3}" height="${H - 33}" fill="${C.muted}"/>
+    <text x="${W / 2}" y="${H / 2 + 22}" text-anchor="middle" font-family="JetBrains Mono" font-size="14" fill="${C.grey}">not running</text></g>`
+const looseDock = (cx, label, litId, lit) => dock(cx, label) + (litId ? `<rect id="${litId}" x="${cx - 70}" y="603" width="140" height="6" rx="3" fill="${lit}" style="opacity:0"/>` : '')
+const blockLit = (id, cx, color, w = 120) => `<rect id="${id}" x="${cx - w / 2}" y="603" width="${w}" height="6" rx="3" fill="${color}" style="opacity:0"/>`
+const robotAt = (id, color, face = 'n', opts) => `<g id="${id}" class="view">${robot(color, face, opts)}</g>`
+const group = (id, inner, cls = '') => `<g id="${id}" class="${cls}" style="opacity:0">${inner}</g>`
+const STAR = `M0 -11 L3 -3 L11 0 L3 3 L0 11 L-3 3 L-11 0 L-3 -3 Z`
+
+function draw() {
+  const P = window.PANEL, PS = 420 / 320 // the panel is shown 420 px wide
+  const panel = P ? `
+    <g transform="translate(840 110)">
+      <rect x="-3" y="-3" width="${P.width * PS + 6}" height="${P.height * PS + 6}" fill="${C.ink}"/>
+      <image href="out/panel-a.png" width="${P.width * PS}" height="${P.height * PS}"/>
+      <image id="pb" href="out/panel-b.png" width="${P.width * PS}" height="${P.height * PS}" style="opacity:0"/>
+      <rect id="hover" x="${P.stop.x * PS}" y="${P.stop.y * PS}" width="${P.stop.w * PS}" height="${P.stop.h * PS}" fill="${C.ink}" style="opacity:0"/>
+      <rect id="ring" class="fill-box" x="${P.row.x * PS + 2}" y="${P.row.y * PS}" width="${P.row.w * PS - 4}" height="${P.row.h * PS}" fill="none" stroke="${C.err}" stroke-width="3" style="opacity:0"/>
+      <g id="cur" class="view" style="opacity:0"><g class="fill-box" id="cur-in"><path d="M0 0 L0 30 L8 23 L14 36 L20 33 L14 21 L25 21 Z" fill="${C.ink}" stroke="#fff" stroke-width="2"/></g></g>
+    </g>` : `<text x="1050" y="300" text-anchor="middle" font-family="JetBrains Mono" font-size="16" fill="${C.err}">run capture-panel.mjs</text>`
+
+  $('stage').innerHTML = `
+  <rect width="1280" height="720" fill="${C.cream}"/>
+  <rect y="628" width="1280" height="92" fill="#f3e8d6"/>
+  <g id="world" class="view">
+    <g id="wins">
+      ${window_(0, shop)}${window_(1, blog)}${window_(2, crm)}
+      ${urlText('u0a', WX[0], 'localhost:3000')}${urlText('u0b', WX[0], 'localhost:7600')}
+      ${urlText('u1a', WX[1], 'localhost:3000')}${urlText('u1b', WX[1], 'localhost:7610')}
+      ${urlText('u2a', WX[2], 'localhost:3000')}${urlText('u2b', WX[2], 'localhost:3001')}${urlText('u2c', WX[2], 'localhost:7620')}
+      <g transform="translate(${WX[1]} 40)">${group('err', `<g id="err-in" class="fill-box"><rect x="22" y="${H / 2 - 14}" width="${W - 44}" height="58" rx="6" fill="${C.err}"/>
+        <text x="${W / 2}" y="${H / 2 + 10}" text-anchor="middle" font-family="JetBrains Mono" font-weight="600" font-size="13.5" fill="#fff">Error: port 3000 is</text>
+        <text x="${W / 2}" y="${H / 2 + 30}" text-anchor="middle" font-family="JetBrains Mono" font-weight="600" font-size="13.5" fill="#fff">already in use</text></g>`)}</g>
+    </g>
+    <g id="loose">${looseDock(140, '8000')}${looseDock(420, '3000', 'lit3000', C.ok)}${looseDock(900, '3001', 'lit3001', C.orange)}${looseDock(1160, '5173')}</g>
+    <g id="blocks" class="view" style="opacity:0">
+      ${WX.map((x, i) => block(x, W, AG[i].color, `${AG[i].project} · ${7600 + i * 10}–${7609 + i * 10}`)).join('')}
+      ${blockLit('bl0', CX[0], AG[0].color)}${blockLit('bl1', CX[1], AG[1].color)}${blockLit('bl2', CX[2], AG[2].color)}${blockLit('bl1b', CX[1] + 120, AG[1].color, 60)}
+      <text id="bl1t" x="${CX[1] + 120}" y="596" text-anchor="middle" font-family="JetBrains Mono" font-weight="600" font-size="15" fill="${C.ink}" style="opacity:0">7612</text>
+    </g>
+    ${group('demo-w', `<g id="demo" class="view">${win('demo-win', 0, 0, W, H, 'localhost:7612', blog)}
+      <g transform="translate(${W - 92} 40) rotate(12)"><rect width="84" height="26" rx="4" fill="${C.red}"/><text x="42" y="18" text-anchor="middle" font-family="Inter" font-weight="700" font-size="14" fill="#fff">DEMO</text></g></g>`)}
+    ${group('box', `<g transform="translate(1000 330)"><g id="box-in" class="fill-box"><path d="M0 18 h110 v58 h-110 z" fill="${C.btn}" stroke="${C.ink}" stroke-width="2.5"/>
+      <path d="M-6 6 h122 v14 h-122 z" fill="${C.orange}" stroke="${C.ink}" stroke-width="2.5"/>
+      <text x="55" y="54" text-anchor="middle" font-family="JetBrains Mono" font-weight="600" font-size="14" fill="#fff">archive</text></g></g>`)}
+    ${robotAt('r1', AG[0].color)}${robotAt('r2', AG[1].color)}${robotAt('r3', AG[2].color)}
+    ${group('stars', [[0, 0], [40, -18], [78, 4]].map(([a, b]) => `<g transform="translate(${520 + a} ${372 + b})"><path class="spin" d="${STAR}" fill="${C.orange}" stroke="${C.ink}" stroke-width="1.5"/></g>`).join(''))}
+    ${group('b1', `<g class="fill-box" id="b1-in">${bubble(400, 384, 'ready on :3000', C.ok)}</g>`)}
+    ${group('b2', `<g class="fill-box" id="b2-in">${bubble(560, 384, 'port 3000 is taken?!', C.err)}</g>`)}
+    ${group('b3', `<g class="fill-box" id="b3-in">${bubble(800, 384, 'psst… :3001', C.orange, C.ink, 'right')}</g>`)}
+    ${group('qm', `<g font-family="Inter" font-weight="700" font-size="44" fill="${C.err}"><text class="qbob" x="566" y="428">?</text><text class="qbob" style="animation-delay:.25s" x="618" y="406">?</text></g>`)}
+    ${group('t1', `<g id="t1-in" class="fill-box">${term(300, 330, ['$ porter book blog demo --ports 1', 'booked demo: 7612'], 'right', 't1')}</g>`)}
+    ${group('t2', `<g id="t2-in" class="fill-box">${term(200, 330, ['$ porter release blog demo', 'released demo into the archive (ports 7612)'], 'right', 't2')}</g>`)}
+  </g>
+  <g id="wm" class="view"><g id="wm-in" class="fill-box"><rect x="330" y="282" width="620" height="146" rx="12" fill="${C.cream}" stroke="${C.ink}" stroke-width="3"/>${WORDMARK(C.ink, 360, 300, 560)}</g></g>
+  <g id="panel" class="view">${panel}</g>
+  ${['Three agents. Three projects.', 'One port [[3000]].', 'Who took [[:3000]]? Is it safe to kill?', '[[Porter]]: one registry for every port.',
+     'Every project gets [[its own ports]].', 'Agents [[book]] a port. No guessing.', 'See every port. [[Start, stop, logs]] in one place.',
+     'Done? [[Release]] it. Nothing left running.'].map((t, i) => `<g id="cap${i + 1}" class="view" style="opacity:0">${cap(t)}</g>`).join('')}
+  <g id="end" style="opacity:0"><rect width="1280" height="720" fill="${C.dark}"/>${WORDMARK(C.cream, 330, 70, 620)}
+    <text x="640" y="300" text-anchor="middle" font-family="Inter" font-weight="700" font-size="38" fill="${C.cream}">Ports for every project and every agent.</text>
+    <text x="640" y="346" text-anchor="middle" font-family="JetBrains Mono" font-size="21" fill="#dfe1e2">macOS · Linux · Windows — one binary, MIT</text>
+    ${[440, 640, 840].map((cx, i) => `<g transform="translate(${cx - 60} ${612 - 152})"><g class="jump" style="animation-delay:${i * .2}s">${robot(AG[i].color, 'h', { armsUp: true })}</g></g>`).join('')}
+    <text x="640" y="684" text-anchor="middle" font-family="JetBrains Mono" font-weight="600" font-size="26" fill="${C.orange}">github.com/MANikishin/porter</text></g>
+  <rect id="fade" width="1280" height="720" fill="${C.cream}"/>`
+}
+
+// ---------- timeline ----------
+// tl(el, [[seconds, props, easing?], ...]): one animation over the whole loop; the first and last values are held
+function tl(el, frames, ease = 'ease-in-out') {
+  if (typeof el === 'string') el = $(el)
+  // times are rounded to the millisecond: 5.4 + 0.4 and 5.8 must give the same offset
+  const kf = frames.map(([t, p, e]) => ({ offset: Math.min(1, Math.max(0, Math.round(t * 1000) / (T * 1000))), easing: e ?? ease, ...p }))
+  if (kf[0].offset > 0) kf.unshift({ ...kf[0], offset: 0 })
+  if (kf.at(-1).offset < 1) kf.push({ ...kf.at(-1), offset: 1 })
+  return el.animate(kf, { duration: T * 1000, iterations: Infinity, fill: 'both' })
+}
+// Visible during each [in, out] span, fading over `f` seconds
+function vis(el, spans, f = .15) {
+  // a span that starts before 0 is visible at frame 0; one that ends after T stays to the end of the loop
+  const fr = [[0, { opacity: spans[0][0] < 0 ? 1 : 0 }]]
+  for (const [a, b] of spans) {
+    if (a >= 0) fr.push([a, { opacity: 0 }], [a + f, { opacity: 1 }])
+    if (b < T) fr.push([b - f, { opacity: 1 }], [b, { opacity: 0 }])
+  }
+  return tl(el, fr, 'linear')
+}
+// Shown from `a` on, popping from scale 0 (for elements with class fill-box)
+const pop = (el, a, b) => tl(el, [[a, { transform: 'scale(0)' }, 'cubic-bezier(.3,1.6,.6,1)'], [a + .3, { transform: 'scale(1)' }], [b - .2, { transform: 'scale(1)' }], [b, { transform: 'scale(.6)' }]])
+
+// A robot's feet at (cx, base); frames for one robot are built as a list of [t, P, easing]
+const P = (cx, base) => ({ transform: `translate(${cx - 60}px, ${base - 152}px)` })
+function path(steps) {
+  // steps: [t, cx, base] stands, or ['hop', t0, t1, [cx, base], [cx, base], height]
+  const fr = []
+  for (const s of steps) {
+    if (s[0] !== 'hop') { fr.push([s[0], P(s[1], s[2])]); continue }
+    const [, t0, t1, a, b, h] = s
+    fr.push([t0, P(...a), 'ease-out'], [(t0 + t1) / 2, P((a[0] + b[0]) / 2, Math.min(a[1], b[1]) - h), 'ease-in'], [t1, P(...b)])
+  }
+  return fr
+}
+// A face timeline: [[t, face], ...]; faces switch instantly
+function faces(id, list) {
+  for (const f of ['n', 'h', 'x', 's', 'k', 'w']) {
+    const fr = [[0, { opacity: list[0][1] === f ? 1 : 0 }]]
+    for (let i = 1; i < list.length; i++) {
+      const [t, g] = list[i], prev = list[i - 1][1]
+      fr.push([t - .01, { opacity: prev === f ? 1 : 0 }], [t, { opacity: g === f ? 1 : 0 }])
+    }
+    tl(document.querySelector(`#${id} .e-${f}`), fr, 'linear')
+  }
+}
+// Types a terminal line: the clip rect grows in `n` steps
+function type(id, a, b, n) {
+  const r = document.querySelector(`#${id} rect`)
+  r.style.transformBox = 'fill-box'; r.style.transformOrigin = '0 50%'
+  tl(r, [[a, { transform: 'scaleX(0)' }, `steps(${n}, end)`], [b, { transform: 'scaleX(1)' }]])
+}
+// An instant swap of text: visible during [a, b)
+const swap = (id, a, b) => tl(id, [[0, { opacity: a === 0 ? 1 : 0 }], ...(a > 0 ? [[a - .01, { opacity: 0 }], [a, { opacity: 1 }]] : []),
+  ...(b < T ? [[b - .01, { opacity: 1 }], [b, { opacity: 0 }]] : [])], 'linear')
+
+function animate() {
+  // Loop seam: cream at both ends
+  tl('fade', [[0, { opacity: 1 }], [.35, { opacity: 0 }], [29.4, { opacity: 0 }], [T, { opacity: 1 }]])
+
+  // Scene 1–3: three agents, one port
+  const rise = (cx, t) => [[0, cx, 900], [t, cx, 900], ['hop', t, t + .5, [cx, 900], [cx, 520], 30]]
+  tl('r1', path([...rise(CX[0], .35), ['hop', 2.0, 2.6, [CX[0], 520], [420, 600], 80], [3.6, 420, 600], [3.7, 408, 600], [3.9, 420, 600],
+    ['hop', 10.3, 10.9, [420, 600], [CX[0], 600], 80], ['hop', 11.6, 12.0, [CX[0], 600], [CX[0], 600], 32]]))
+  tl('r2', path([...rise(CX[1], .5), ['hop', 3.0, 3.6, [CX[1], 520], [512, 600], 70], ['hop', 3.6, 4.05, [512, 600], [580, 600], 40],
+    ['hop', 10.5, 11.1, [580, 600], [CX[1], 600], 80], ['hop', 11.7, 12.1, [CX[1], 600], [CX[1], 600], 32],
+    ['hop', 15.2, 15.6, [CX[1], 600], [CX[1], 600], 24], ['hop', 25.0, 25.35, [CX[1], 600], [CX[1], 600], 16]]))
+  const tip = [[1030, 520], [995, 540], [960, 560], [930, 580], [900, 600]]
+  tl('r3', path([...rise(CX[2], .65), ...tip.slice(1).map((p, i) => ['hop', 5.0 + i * .4, 5.4 + i * .4, tip[i], p, 14]),
+    ['hop', 10.7, 11.3, [900, 600], [CX[2], 600], 80], ['hop', 11.8, 12.2, [CX[2], 600], [CX[2], 600], 32]]))
+  const tilt = (r, s, y) => ({ transform: `rotate(${r}deg) translateY(${y}px) scaleY(${s})` })
+  tl(document.querySelector('#r2 .tilt'), [[3.6, tilt(0, 1, 0)], [3.75, tilt(16, 1, 0)], [3.95, tilt(-9, 1, 0)], [4.15, tilt(0, 1, 0)],
+    [5.2, tilt(0, 1, 0)], [5.45, tilt(0, .94, 6)], [8.2, tilt(0, .94, 6)], [8.4, tilt(0, 1, 0)]])
+  document.querySelectorAll('.tilt').forEach((g) => g.classList.add('feet'))
+  const arm = document.querySelector('#r1 .arm-r'); arm.style.transformBox = 'fill-box'; arm.style.transformOrigin = '50% 10%'
+  tl(arm, [[2.8, { transform: 'rotate(0)' }], ...[3.0, 3.2, 3.4, 3.6, 3.8].map((t, i) => [t, { transform: `rotate(${i % 2 ? -120 : -150}deg)` }]), [4.1, { transform: 'rotate(0)' }]])
+  faces('r1', [[0, 'n'], [2.7, 'h'], [4.4, 'n'], [8.3, 'w'], [10.9, 'h'], [13.0, 'n']])
+  faces('r2', [[0, 'n'], [3.6, 'x'], [5.2, 's'], [8.3, 'w'], [11.1, 'h'], [13.0, 'n'], [15.2, 'h'], [17.0, 'n'], [25.0, 'h']])
+  faces('r3', [[0, 'n'], [5.0, 'k'], [6.7, 'n'], [8.3, 'w'], [11.3, 'h'], [13.0, 'n']])
+
+  vis('off-0', [[-1, 2.95]]); vis('off-2', [[-1, 7.0]]); vis('off-1', [[-1, 11.4]])
+  vis('err', [[3.8, 11.3]], .1)
+  tl('err-in', [[3.8, { transform: 'translateX(0)' }], [3.9, { transform: 'translateX(-9px)' }], [4.0, { transform: 'translateX(9px)' }], [4.1, { transform: 'translateX(-5px)' }], [4.2, { transform: 'translateX(0)' }]], 'linear')
+  swap('u0a', 0, 10.9); swap('u0b', 10.9, 99); swap('u1a', 0, 11.1); swap('u1b', 11.1, 99); swap('u2a', 0, 6.6); swap('u2b', 6.6, 11.3); swap('u2c', 11.3, 99)
+  vis('lit3000', [[2.6, 31]], .05); vis('lit3001', [[6.6, 31]], .05)
+  vis('stars', [[3.6, 4.8]], .1)
+  vis('b1', [[2.8, 3.8]], .05); pop('b1-in', 2.8, 3.8)
+  vis('b2', [[3.9, 5.6]], .05); pop('b2-in', 3.9, 5.6)
+  vis('b3', [[6.7, 7.9]], .05); pop('b3-in', 6.7, 7.9)
+  vis('qm', [[5.7, 8.1]])
+
+  // Scene 4–5: Porter, blocks
+  tl('wins', [[8.1, { opacity: 1 }], [8.4, { opacity: .4 }], [10.0, { opacity: .4 }], [10.4, { opacity: 1 }]])
+  const y = (v) => ({ transform: `translateY(${v}px)` })
+  tl('wm', [[8.2, y(-470), 'ease-in'], [8.65, y(18), 'ease-out'], [8.8, y(-6)], [8.95, y(0)], [9.9, y(0), 'ease-in'], [10.3, y(-470)]])
+  tl('wm-in', [[9.0, { transform: 'scale(1)' }], [9.15, { transform: 'scale(1.06)' }], [9.35, { transform: 'scale(1)' }]])
+  tl('loose', [[8.9, { opacity: 1 }], [9.3, { opacity: 0 }]])
+  tl('blocks', [[9.1, { opacity: 0, transform: 'translateY(24px)' }], [9.5, { opacity: 1, transform: 'translateY(0)' }]])
+  vis('bl0', [[10.9, 31]], .05); vis('bl1', [[11.1, 31]], .05); vis('bl2', [[11.3, 31]], .05)
+
+  // Scene 6: book
+  vis('t1', [[13.2, 16.8]], .05); pop('t1-in', 13.2, 16.8)
+  type('t1-c0', 13.45, 14.6, 33); type('t1-c1', 14.95, 15.0, 1)
+  vis('bl1b', [[15.2, 25.0]], .05); vis('bl1t', [[15.2, 25.0]], .05)
+  vis('demo-w', [[15.3, 25.4]], .05)
+  const D = (x, y, s) => ({ transform: `translate(${x}px, ${y}px) scale(${s})` })
+  tl('demo', [[15.3, D(850, 352, 0), 'cubic-bezier(.3,1.6,.6,1)'], [15.65, D(760, 292, .5)], [24.8, D(760, 292, .5), 'ease-in'], [25.4, D(1050, 360, .04)]])
+
+  // Scene 7: the panel
+  const Wt = (x, y, s) => ({ transform: `translate(${x}px, ${y}px) scale(${s})` })
+  tl('world', [[17.0, Wt(0, 0, 1)], [17.6, Wt(20, 90, .62)], [22.5, Wt(20, 90, .62)], [23.1, Wt(0, 0, 1)]])
+  tl('panel', [[17.2, { transform: 'translateX(520px)' }, 'cubic-bezier(.2,.9,.3,1)'], [17.9, { transform: 'translateX(0)' }], [22.4, { transform: 'translateX(0)' }, 'ease-in'], [22.9, { transform: 'translateX(520px)' }]])
+  if (window.PANEL) {
+    const S = 420 / 320, sx = (PANEL.stop.x + PANEL.stop.w / 2) * S - 4, sy = (PANEL.stop.y + PANEL.stop.h / 2) * S - 2
+    vis('cur', [[18.3, 21.4]])
+    tl('cur', [[18.3, { transform: `translate(${sx + 140}px, ${sy + 150}px)` }], [19.4, { transform: `translate(${sx}px, ${sy}px)` }], [20.5, { transform: `translate(${sx}px, ${sy}px)` }], [21.3, { transform: `translate(${sx - 90}px, ${sy + 70}px)` }]])
+    tl('cur-in', [[19.65, { transform: 'scale(1)' }], [19.75, { transform: 'scale(.8)' }], [19.9, { transform: 'scale(1)' }]])
+    vis('ring', [[18.8, 20.1]], .1)
+    tl('ring', [[18.8, { transform: 'scale(1.04)' }], [19.1, { transform: 'scale(1)' }], [19.4, { transform: 'scale(1.03)' }], [19.7, { transform: 'scale(1)' }]])
+    tl('hover', [[19.35, { opacity: 0 }], [19.45, { opacity: .25 }], [19.9, { opacity: .25 }], [20.0, { opacity: 0 }]], 'linear')
+    vis('pb', [[20.0, 31]], .2)
+  }
+
+  // Scene 8: release
+  vis('t2', [[23.3, 25.9]], .05); pop('t2-in', 23.3, 25.9)
+  type('t2-c0', 23.55, 24.3, 26); type('t2-c1', 24.55, 24.6, 1)
+  vis('box', [[24.3, 25.9]], .05); pop('box-in', 24.3, 25.9)
+
+  // Scene 9: end card
+  vis('end', [[26.0, 31]], .4)
+
+  // Captions: slide up 24 px in 0.25 s, at least 2.5 s on screen
+  ;[[0.4, 2.9], [3.0, 5.5], [5.6, 8.4], [8.5, 11.0], [11.1, 13.6], [13.7, 17.1], [17.6, 22.7], [23.4, 26.0]].forEach(([a, b], i) =>
+    tl(`cap${i + 1}`, [[0, { opacity: 0, transform: 'translateY(24px)' }], [a, { opacity: 0, transform: 'translateY(24px)' }, 'ease-out'],
+      [a + .25, { opacity: 1, transform: 'translateY(0)' }], [b - .2, { opacity: 1, transform: 'translateY(0)' }], [b, { opacity: 0, transform: 'translateY(0)' }]]))
+}
+
+window.SCENE_READY = document.fonts.ready.then(async () => {
+  await Promise.all(['400 16px Inter', '700 32px Inter', '600 17px "JetBrains Mono"'].map((f) => document.fonts.load(f)))
+  draw()
+  fitCaptions(document)
+  animate()
+})
+// Pauses every animation at `seconds`; render.mjs calls it before each frame
+window.seek = (seconds) => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = seconds * 1000 })
+</script>
+</body>
+</html>
