@@ -52,8 +52,19 @@ function inkBox(el: Element, kind: Kind): Ink {
   return out(baseline - ctx.measureText('H').actualBoundingBoxAscent, baseline)
 }
 
+// How far the space above an item may differ from the space below it. 0.5 px everywhere, macOS being the strict
+// reference, except for the ink of texts and glyphs on Windows (author, 2026-12-07, POR-42). The panel ships no fonts,
+// so Windows draws the rows in its fallbacks (Consolas, Segoe UI) through DirectWrite; there the service rows measured
+// (Chromium at ratio 1, run 47887971086): the ":" 0.63 px (6.19 above, 6.81 below), CPU/RAM 0.66, the description 0.32,
+// while every box stood exact. 0.75 is the largest measured plus a small margin, not a pixel. Boxes (dots, buttons, the
+// SVG marks) and the spread of centres stay at 0.5 on every OS
+const INK_LIMIT = process.platform === 'win32' ? 0.75 : 0.5
+const BOX_LIMIT = 0.5
+const limitFor = (kind: Kind) => (kind === 'text' || kind === 'glyph' ? INK_LIMIT : BOX_LIMIT)
+
 // Measures every item and checks the rule against a band [top, bottom]: all centres within 0.5 px of each other, and
-// for each item the space above (item top − band top) equal to the space below (band bottom − item bottom) within 0.5 px
+// for each item the space above (item top − band top) equal to the space below (band bottom − item bottom) within its
+// kind's limit (`limitFor`). Each item is a soft check, so one red run names every item over its limit
 async function expectOnOneLine(name: string, band: { top: number; bottom: number }, items: Record<string, [Locator, Kind]>) {
   const measured: Record<string, Ink> = {}
   // inkBox is self-contained: Playwright sends its source to the page
@@ -62,9 +73,10 @@ async function expectOnOneLine(name: string, band: { top: number; bottom: number
     `${k}: centre ${(m.centre - band.top).toFixed(2)}, above ${(m.top - band.top).toFixed(2)}, below ${(band.bottom - m.bottom).toFixed(2)}`,
   ).join('\n')
   const centres = Object.values(measured).map((m) => m.centre)
-  expect(Math.max(...centres) - Math.min(...centres), `${name}: centres apart\n${report}`).toBeLessThanOrEqual(0.5)
+  expect(Math.max(...centres) - Math.min(...centres), `${name}: centres apart\n${report}`).toBeLessThanOrEqual(BOX_LIMIT)
   for (const [k, m] of Object.entries(measured)) {
-    expect(Math.abs((m.top - band.top) - (band.bottom - m.bottom)), `${name}, ${k}: space above vs below\n${report}`).toBeLessThanOrEqual(0.5)
+    expect.soft(Math.abs((m.top - band.top) - (band.bottom - m.bottom)), `${name}, ${k}: space above vs below\n${report}`)
+      .toBeLessThanOrEqual(limitFor(items[k][1]))
   }
   return measured
 }
