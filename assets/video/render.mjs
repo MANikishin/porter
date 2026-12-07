@@ -11,7 +11,7 @@ import { chromium } from 'playwright'
 const here = dirname(fileURLToPath(import.meta.url))
 const out = join(here, 'out')
 export const FPS = 30, SECONDS = 30, FRAMES = FPS * SECONDS
-const POSTER_AT = 19.2 // scene 7: the panel, the stray row ringed, the cursor on its stop button
+const POSTER_AT = 19.7 // scene 7: the panel, the stray row ringed, the cursor settled on its hovered stop button
 
 if (!existsSync(join(out, 'panel-a.png'))) throw new Error('out/panel-a.png is missing: run capture-panel.mjs first')
 const at = process.argv.includes('--at') ? process.argv[process.argv.indexOf('--at') + 1].split(',').map(Number) : null

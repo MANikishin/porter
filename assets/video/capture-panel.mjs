@@ -90,21 +90,33 @@ async function shoot(browser, base, snap, file) {
 mkdirSync(out, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'porter-video-'))
 const registry = join(home, 'registry.yaml')
-copyFileSync(join(here, 'registry.yaml'), registry)
-const daemon = spawn(exe, ['daemon', 'run'], {
-  env: { ...process.env, PORTER_PORT: String(port), PORTER_HOME: home, PORTER_REGISTRY: registry },
-  stdio: ['ignore', 'ignore', 'inherit'],
-})
-const browser = await chromium.launch()
+// The browser starts first and everything after the spawn is in try: a failed launch or a missing binary must not leave a
+// daemon on the booked port or the temp home behind
+let browser, daemon, exited
 try {
+  copyFileSync(join(here, 'registry.yaml'), registry)
+  browser = await chromium.launch()
+  daemon = spawn(exe, ['daemon', 'run'], {
+    env: { ...process.env, PORTER_PORT: String(port), PORTER_HOME: home, PORTER_REGISTRY: registry },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  exited = new Promise((resolve) => daemon.once('exit', resolve))
+  const failed = new Promise((_, reject) => daemon.once('error', (e) => reject(new Error(`cannot start ${exe}: ${e.message}`))))
   const base = `http://127.0.0.1:${port}/`
-  const template = await waitForDaemon(`${base}api/snapshot`)
+  const template = await Promise.race([waitForDaemon(`${base}api/snapshot`), failed])
   const a = await shoot(browser, base, snapshot(template, true), 'panel-a.png')
+  if (!a.stop || !a.row) throw new Error('the stray row or its stop button was not found in the panel')
   await shoot(browser, base, snapshot(template, false), 'panel-b.png')
   writeFileSync(join(out, 'panel.js'), `window.PANEL = ${JSON.stringify({ width: WIDTH, height: HEIGHT, ...a })}\n`)
   console.log('panel frames written to', out, JSON.stringify(a))
 } finally {
-  await browser.close()
-  daemon.kill('SIGTERM')
+  await browser?.close()
+  // The daemon logs its stop into the home: wait for it to exit (SIGKILL after 10 s) before deleting the home
+  if (daemon?.pid && daemon.exitCode === null && daemon.signalCode === null) {
+    daemon.kill('SIGTERM')
+    const timer = setTimeout(() => daemon.kill('SIGKILL'), 10000)
+    await exited
+    clearTimeout(timer)
+  }
   rmSync(home, { recursive: true, force: true })
 }

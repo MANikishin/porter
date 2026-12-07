@@ -39,7 +39,7 @@ The README is the first thing a visitor sees, and Porter's audience — vibecode
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| **SVG scene + CSS keyframes, rendered frame by frame with Playwright, encoded with ffmpeg** | Light: no new dependency (Playwright is already pinned, ffmpeg is a system tool). Deterministic: every CSS animation is in `document.getAnimations()`, so each frame is taken after pausing all of them at `n / 30` s | **Chosen** |
+| **SVG scene + CSS keyframes, rendered frame by frame with Playwright, encoded with ffmpeg** (built with Web Animations keyframes, see the log) | Light: no new dependency (Playwright is already pinned, ffmpeg is a system tool). Deterministic: every CSS and Web Animations animation is in `document.getAnimations()`, so each frame is taken after pausing all of them at `n / 30` s | **Chosen** |
 | Remotion | React-native and well suited, but tens of dependencies and a renderer for one 30 s loop | Rejected |
 | Screen recording (Playwright `recordVideo`) | Simplest, but drops frames under load and is not repeatable | Rejected |
 | Generated raster illustrations | Richer look, but outside the repository's sources and hard to keep on brand | Kept as a fallback; the SVG spike was good enough (author, 2026-12-07) |
@@ -74,8 +74,8 @@ An ink `#1a2226` plate with cream text, Inter 700, 32 px, the key word in orange
 
 ## 6. Pipeline
 
-1. **Panel frames.** Build the panel and the binary from the branch, book a port with `porter book`, run `porter daemon run` with `PORTER_PORT` on that port, `PORTER_HOME` in a temp folder and a made-up registry of `shop-app`, `blog`, `crm-bot`. A Playwright script replaces `EventSource` with a stand-in stream (as `tests/e2e/stand.ts` does) and screenshots the 320 px panel at device pixel ratio 2 in two states: with the process outside the registry, and without it. The stop button is never clicked (it would call the daemon); its position is saved for the cursor. Release the port.
-2. **Scene.** `assets/video/scene.html` draws everything with `assets/video/lib.js` and runs one timeline of CSS keyframes.
+1. **Panel frames.** Build the panel and the binary from the branch, book a port with `porter book`, run `porter daemon run` with `PORTER_PORT` on that port, `PORTER_HOME` in a temp folder and a made-up registry of `shop-app`, `blog`, `crm-bot`. A Playwright script replaces `EventSource` with a stand-in stream (as `tests/e2e/stand.ts` does) and screenshots the panel, 320 × 284 CSS px (its content; the rest is empty), at device pixel ratio 2 in two states: with the process outside the registry, and without it. The stop button is never clicked (it would call the daemon); its position goes to `out/panel.js` for the cursor (a script, not JSON: a page opened as a file cannot fetch). Release the port.
+2. **Scene.** `assets/video/scene.html` draws everything with `assets/video/lib.js` and runs one 30 s timeline of Web Animations keyframes, written in seconds.
 3. **Frames.** A Playwright script opens the scene as a file, waits for fonts, pauses every animation at `n / 30` s and screenshots the 1280 × 720 stage.
 4. **Encode.** ffmpeg: MP4 H.264 (`yuv420p`, `+faststart`), GIF 800 px through a palette, a PNG poster from scene 7.
 
@@ -92,6 +92,8 @@ An ink `#1a2226` plate with cream text, Inter 700, 32 px, the key word in orange
 | Strays on 3000 and 3001 | Porter moves the projects into their blocks; stopping a stray is shown in the panel, not as its own scene |
 | Tooling | SVG + CSS keyframes, frame-by-frame Playwright, ffmpeg; Remotion rejected for its weight |
 | Panel in frame | Real screenshots on made-up data; the stop button is not clicked during capture |
+| Timeline | ~~CSS keyframes~~ → Web Animations keyframes written in seconds: one 30 s timeline in CSS percentages was unreadable; the render seeks both kinds alike (2026-12-07) |
+| Personal-data check | `check.mjs` reads this machine's project ids from the registry at check time, so they are never written into the repository; `porter` and the video's made-up ids are allowed (2026-12-07, after review) |
 
 ## 8. Open questions
 

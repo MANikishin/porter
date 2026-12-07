@@ -2,7 +2,7 @@
 
 A 30 s silent loop for the top of the repository's README: three robot agents fight over port 3000, Porter gives every project its own ports, an agent books and releases a demo stand, and the real panel shows the whole machine. Design and storyboard: [docs/superpowers/specs/2026-12-07-readme-video-design.md](../../docs/superpowers/specs/2026-12-07-readme-video-design.md).
 
-Everything is drawn in SVG and animated with CSS keyframes. The rendered files are not committed: they go to `out/`, which git ignores.
+Everything is drawn in SVG and animated with Web Animations keyframes written in seconds (the robots' blink and bob are CSS animations). The rendered files are not committed: they go to `out/`, which git ignores.
 
 ## Files
 
@@ -13,7 +13,7 @@ Everything is drawn in SVG and animated with CSS keyframes. The rendered files a
 | `registry.yaml` | The made-up registry the capture daemon reads (`shop-app`, `blog`, `crm-bot`) |
 | `capture-panel.mjs` | Screenshots of the real panel for scene 7, on made-up data |
 | `render.mjs` | Renders the frames and encodes the MP4, the GIF and the poster |
-| `check.mjs` | Checks a render: 900 frames, 30.0 s, 1280 × 720, 30 fps, sizes, no path or user name of the rendering machine |
+| `check.mjs` | Checks a render: 900 frames, 30.0 s, 1280 × 720, 30 fps, sizes, no path, user name or registry project id of the rendering machine (the ids are read from `porter list` at check time) |
 
 ## Re-render
 

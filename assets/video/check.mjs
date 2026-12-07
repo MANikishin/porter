@@ -30,13 +30,22 @@ if (existsSync(mp4)) {
 if (existsSync(gif)) expect(statSync(gif).size < 10 * MB, `GIF under 10 MB (${(statSync(gif).size / MB).toFixed(2)} MB)`)
 
 // No trace of the rendering machine in the committed sources: its home folder, its user name, or any /Users/ path but
-// the made-up /Users/dev/
-const user = userInfo().username
+// the made-up /Users/dev/; and no id of a project in this machine's registry, read at check time so that the ids never
+// land in the repository ("porter" itself and the video's made-up projects are allowed)
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const user = new RegExp(`\\b${escape(userInfo().username)}\\b`) // case-sensitive: the public GitHub owner in the end card differs in case
+const ALLOWED = new Set(['porter', 'shop-app', 'blog', 'crm-bot', 'dev'])
+let projects = []
+try {
+  projects = JSON.parse(execFileSync('porter', ['list', '--json'], { stdio: ['ignore', 'pipe', 'ignore'] })).projects.map((p) => p.id).filter((id) => !ALLOWED.has(id))
+} catch { console.log('note: no porter registry on this machine, project ids not checked') }
 const sources = readdirSync(here).filter((f) => statSync(join(here, f)).isFile())
 for (const f of sources) {
   const text = readFileSync(join(here, f), 'utf8')
   const paths = [...text.matchAll(/\/Users\/([\w.-]+)/g)].map((m) => m[1]).filter((u) => u !== 'dev')
-  expect(!text.includes(homedir()) && !new RegExp(`\\b${user}\\b`).test(text) && paths.length === 0, `${f}: no path or user name of this machine`)
+  const named = projects.filter((id) => new RegExp(`(^|[^\\w-])${escape(id)}($|[^\\w-])`, 'i').test(text))
+  expect(!text.includes(homedir()) && !(ALLOWED.has(userInfo().username) ? false : user.test(text)) && paths.length === 0 && named.length === 0,
+    `${f}: no path, user name or project of this machine${named.length ? ` (${named.length} project id(s) found)` : ''}`)
 }
 
 if (fails.length) { console.error(`\n${fails.length} check(s) failed`); process.exit(1) }
