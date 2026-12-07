@@ -1,0 +1,25 @@
+# A made-up registry for the README video: the daemon that serves the panel for capture reads it.
+# The panel's rows come from the stand-in snapshot of capture-panel.mjs, not from this machine.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 7600
+projects:
+  - id: shop-app
+    title: shop-app
+    path: /Users/dev/projects/shop-app
+    blocks: [7600]
+    services:
+      - { port: 7600, id: web, title: storefront, kind: process, cmd: [npm, run, dev] }
+  - id: blog
+    title: blog
+    path: /Users/dev/projects/blog
+    blocks: [7610]
+    services:
+      - { port: 7610, id: dev, title: blog dev server, kind: process, cmd: [npm, run, dev] }
+  - id: crm-bot
+    title: crm-bot
+    path: /Users/dev/projects/crm-bot
+    blocks: [7620]
+    services:
+      - { port: 7620, id: bot, title: support bot, kind: process, cmd: [npm, start] }
