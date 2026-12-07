@@ -476,8 +476,14 @@ mod tests {
 
     #[test]
     fn keep_env_fills_only_the_overrides_this_shell_leaves_unset() {
+        // A kept path is one an earlier install wrote: absolute and plain
+        // on this OS (a `/srv/...` literal is not absolute on Windows, and
+        // `spec_from` would render it with `\`). It must come back as is.
+        let home = crate::paths::plain(&std::env::temp_dir().join("kept home"))
+            .display()
+            .to_string();
         let kept = vec![
-            ("PORTER_HOME".to_string(), "/srv/kept home".to_string()),
+            ("PORTER_HOME".to_string(), home.clone()),
             ("PORTER_PORT".to_string(), "7726".to_string()),
         ];
         let shell = |k: &str| match k {
@@ -486,7 +492,7 @@ mod tests {
             _ => None,
         };
         let var = with_kept(shell, &kept);
-        assert_eq!(var("PORTER_HOME"), Some(OsString::from("/srv/kept home")));
+        assert_eq!(var("PORTER_HOME"), Some(OsString::from(&home)));
         assert_eq!(
             var("PORTER_PORT"),
             Some(OsString::from("7727")),
@@ -502,9 +508,10 @@ mod tests {
         assert_eq!(
             spec.env,
             [
-                ("PORTER_HOME".to_string(), "/srv/kept home".to_string()),
+                ("PORTER_HOME".to_string(), home),
                 ("PORTER_PORT".to_string(), "7727".to_string()),
-            ]
+            ],
+            "the kept path byte for byte"
         );
     }
 
