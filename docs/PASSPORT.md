@@ -38,18 +38,17 @@ How it is built: [docs/architecture/](architecture/README.md). Features: [functi
 ## Known limitations
 
 - **Installation from source only**, with Rust and Node.js (to build the panel) — too technical for the primary audience until release binaries exist (plan T17).
-- **Personal data in the repository's history and the v1 schema.** The v0.1 code with its personal defaults and captured fixtures is gone from the tree (T19), but the git history of v0.1 still holds the author's user name, home paths and names of private projects, and the immutable v1 schema keeps its `$id` on the author's site. Before the repository is opened to the public, the history is replaced — a new repository with a single initial commit, or a rewrite with `git filter-repo` (spec §12a). After that, `trailerSince` of the documentation audit is set to the first commit of the new history. Decided 2026-12-07: the name `MANikishin/porter` stays, the repository behind it is a new one with a two-commit history, and the current repository is renamed `porter-private` and kept private. The steps are prepared (T17d): `scripts/publish/new-history.ts` and the runbook [2026-12-07-publication.md](superpowers/plans/2026-12-07-publication.md).
+- **The v1 schema keeps its `$id` on the author's site** (immutable, spec §12a). The v0.1 history with its personal data stays in the private archive `MANikishin/porter-private`; this repository starts from a new history (published 2026-12-07, root commit `740e96d`).
 - Windows: a crashed daemon is restarted only at the next logon (spec open question 5).
 - **Old-label checks are temporary.** `porter daemon install` / `uninstall` and `porter status` look for a daemon left under the placeholder label `org.example.porter` (`LEGACY_SERVICE_LABEL_STEMS`). Drop the check from `status` in a later release, once installs from before 2026-12-07 are gone; install and uninstall may keep it longer.
-- **The v2 schema URL resolves only after publication.** Its `$id` is a raw URL of the public repository, which is private until it is opened from a new history (spec §12a).
 
 ## Open questions
 
 The direction questions of v0.1 (product form, registry location and format, interface language, distribution) are answered by the [v2 spec](superpowers/specs/2026-11-26-porter-v2-design.md): a CLI with a daemon and a web panel in one Rust binary on three OSes, `~/.porter/registry.yaml` in format 2, English, release binaries with Homebrew, winget and `cargo install`. Open now (the spec's "Open questions"):
 
-1. **Public identity** — decided 2026-12-07: repository `MANikishin/porter`, service label `io.github.manikishin.porter`, schema and tap from the same owner (`crates/porter/src/identity.rs`). Still open: the crates.io package name (`porter` is taken) and the winget id. The name is kept, the repository behind it is new: at publication the current one becomes the private archive `porter-private` (question 3).
+1. **Public identity** — decided 2026-12-07: repository `MANikishin/porter`, service label `io.github.manikishin.porter`, schema and tap from the same owner (`crates/porter/src/identity.rs`). Still open: the crates.io package name (`porter` is taken) and the winget id. The name is kept; the repository behind it is new since 2026-12-07 (question 3).
 2. **Code signing** of release binaries for macOS and Windows.
-3. **Publication** — decided (author, 2026-12-07): Porter is published as `MANikishin/porter`, a new repository with a new history; the current repository becomes the private archive `porter-private`. Prepared, not done: [runbook](superpowers/plans/2026-12-07-publication.md). Open: the identity of the public commits.
+3. ~~**Publication**~~ — done 2026-12-07: `MANikishin/porter` is public, from a new two-commit history (root `740e96d`), commits signed with the owner's name and GitHub noreply address, dated in UTC; the old repository is the private archive `MANikishin/porter-private` ([runbook](superpowers/plans/2026-12-07-publication.md), steps 1–9). Left: the first release and the Homebrew tap (runbook steps 10–11), the Windows checks by hand (step 12).
 4. **Restart of a crashed daemon on Windows.**
 
 ## Where to look next
