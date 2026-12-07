@@ -35,7 +35,7 @@
     "schema/"
   ],
   "domainFiles": [],
-  "trailerSince": "324c0890472a0707dd93d77344100fe1c820bf55",
+  "trailerSince": "740e96d40e05b8fa002470a0879040e519fb8be6",
   "modulePatterns": [
     "^web/src/lib/[^/]+\\.ts$",
     "^web/src/hooks/[^/]+\\.ts$",
