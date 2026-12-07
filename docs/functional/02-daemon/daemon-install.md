@@ -148,3 +148,4 @@ A failure after step 2 still prints which old service was removed, then the erro
 | 2026-12-07 | T17b: a Homebrew Cellar path is recorded through `opt`, so `brew upgrade` no longer leaves the service pointing at a deleted binary |
 | 2026-12-07 | T17b review: `--keep-env`; the Homebrew path and `--keep-env` also tested through the binary with fake managers (`crates/porter/tests/install_cli.rs`) |
 | 2026-12-07 | T17b re-review: `--keep-env` stops at the first Porter entry, reports unreadable lines, takes the last assignment, refuses a kept port that is not a port, names the file it cannot read; `crates/porter/tests/install_cli.rs` guards every label's entry of the user running it |
+| 2026-12-07 | Checked at POR-45: `keep_env_fills_only_the_overrides_this_shell_leaves_unset` keeps a path absolute on the OS running it, and `installed_env_names_the_file_it_cannot_read` builds the agent's path part by part, so both pass on Windows; rule 23 and the code are unchanged |

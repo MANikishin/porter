@@ -87,3 +87,4 @@ An agent or a person in a terminal needs the live picture and the start/stop but
 | 2026-12-07 | Checked at the T17c re-review: `strings.rs` reworded only `service` messages and `cli/service.rs` changed only install's waits; the `status` note and its test are unchanged |
 | 2026-12-07 | Checked at T17b: `cli/service.rs` gained `--keep-env` and the Homebrew path for install, `strings.rs` the `kept_env` message; the `status` note and the live commands are unchanged |
 | 2026-12-07 | Checked at the T17b re-review: `cli/service.rs` changed only `--keep-env` of install (`taken_from_entry()`), `strings.rs` gained two install messages; the `status` note and the live commands are unchanged |
+| 2026-12-07 | Checked at POR-45: `cli/service.rs` changed only a test of `--keep-env`; the `status` note and the live commands are unchanged |

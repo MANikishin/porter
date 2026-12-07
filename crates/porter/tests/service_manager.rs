@@ -211,12 +211,16 @@ fn write_entry(target: &Target, manager: Manager, text: &str) -> PathBuf {
 
 fn entry_file(target: &Target, manager: Manager) -> PathBuf {
     match manager {
-        Manager::Launchd => target
-            .home
-            .join("Library/LaunchAgents/org.example.porter.plist"),
-        _ => target
-            .config_home
-            .join("systemd/user/org.example.porter.service"),
+        // Part by part, as the product joins it: `join("a/b")` keeps the
+        // `/` on Windows, and the error message is compared as text.
+        Manager::Launchd => under(
+            &target.home,
+            "Library/LaunchAgents/org.example.porter.plist",
+        ),
+        _ => under(
+            &target.config_home,
+            "systemd/user/org.example.porter.service",
+        ),
     }
 }
 
