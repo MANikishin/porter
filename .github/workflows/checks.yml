@@ -1,0 +1,204 @@
+# Checks on every push and pull request, and on manual dispatch. No secrets needed.
+#
+# Actions are pinned by commit (the comment names the release). The Rust jobs
+# use the compiler rust-toolchain.toml pins: rustup would switch to it inside
+# the checkout anyway, so installing it explicitly avoids a second toolchain.
+#
+# CI cost rule (author, 2026-11-26): the repository is private and macOS
+# minutes count x10, Windows x2. Pushes to a working branch and pull requests
+# run the Rust job on ubuntu only. The full matrix (macOS, Linux, Windows) runs
+# on workflow_dispatch, which the coordinator triggers on a branch right before
+# merging, and on pushes to main. A tag push starts only the release workflow
+# (release.yml): the branch filter below leaves tags out, so a release tag
+# does not run the full matrix a second time.
+name: Checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docs-audit:
+    name: Docs audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The drift and trailer checks read history; a shallow clone has none.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '^22.18'
+          cache: npm
+      - run: npm ci
+      - run: npm run docs:audit -- --check
+
+  test:
+    name: Types and tests
+    # The Node side since the v0.1 daemon was removed (T19): the panel's types
+    # and unit tests (tests/web), the schema checks against ajv-cli and the
+    # docs audit's own tests. No test here binds a port.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '^22.18'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm --prefix web ci
+      - run: npx tsc --noEmit
+      - run: npm --prefix web run typecheck
+      - run: npx vitest run
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Toolchain from rust-toolchain.toml
+        id: toolchain
+        shell: bash
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      # Every test binary runs even when one fails: a failure in one must
+      # not hide the results (and skip reasons) of the others. `shell: bash`
+      # runs with `-eo pipefail`, so `tee` keeps cargo's exit code.
+      - run: cargo test --no-fail-fast 2>&1 | tee cargo-test.log
+        shell: bash
+      # The lines tests print for people (RAN, SKIPPED, MEASURED, SPIKE), on
+      # the run's Summary page: GitHub's log search misses them in long logs.
+      - if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Test markers (${{ matrix.os }})"
+            echo '```'
+            grep -E '^(RAN|MEASURED|SPIKE) |SKIPPED' cargo-test.log || echo 'none'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  idle-budget:
+    # The daemon's idle budget (spec §7.9, plan T14): a release build, 30
+    # made-up services, Docker running, the UI closed, 5 minutes, once quiet
+    # and once next to load workers. Opt-in and ubuntu only (CI cost rule):
+    # it runs on a push whose head commit message contains "[measure idle]",
+    # never on dispatch or on main.
+    name: Idle budget (ubuntu)
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[measure idle]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Toolchain from rust-toolchain.toml
+        id: toolchain
+        shell: bash
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '^22.18'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The panel is embedded in the binary, as in a release.
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - run: docker pull busybox:1.36
+      - run: cargo test --release -p porter --test idle_budget --no-run
+      - name: Quiet
+        shell: bash
+        run: PORTER_MEASURE=idle cargo test --release -p porter --test idle_budget 2>&1 | tee idle.log
+      # Measured even when the quiet run is over budget: both numbers count.
+      - name: Under load (2 workers)
+        if: success() || failure()
+        shell: bash
+        run: PORTER_MEASURE=idle PORTER_MEASURE_LOAD=2 cargo test --release -p porter --test idle_budget 2>&1 | tee -a idle.log
+      - if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Idle budget (ubuntu)"
+            echo '```'
+            grep -E '^MEASURED |SKIPPED|panicked' idle.log || echo 'none'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    # The panel's Playwright spec against the Rust daemon (`porter daemon
+    # run`, plan T13), the only daemon since T19. Same cost rule as the Rust job:
+    # ubuntu on branch pushes, all three on dispatch and on main.
+    name: e2e (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Toolchain from rust-toolchain.toml
+        id: toolchain
+        shell: bash
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '^22.18'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm --prefix web ci
+      # WebKit for the rhythm spec's webkit projects (playwright.config.ts)
+      - run: npx playwright install --with-deps chromium webkit
+      # The panel's font is "Inter, system-ui, sans-serif" and Inter is not
+      # bundled. Without it Linux falls back to DejaVu Sans, which wrapped the
+      # expanded tunnel description into an even number of lines, so the
+      # spec's centre click fell on a line boundary, where Chromium keeps the
+      # drag selection (T13, measured in the CI trace). Since T15 the spec
+      # clicks descriptions on their first line; Inter still keeps Linux
+      # wrapping as on the author's machine.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends fonts-inter
+      # Built before Playwright starts the daemon: the panel is embedded at
+      # build time, and a cold Rust build would outlast the web server's
+      # start timeout.
+      - run: npm --prefix web run build
+      - run: cargo build --locked -p porter
+      # The spec expects at least one listener outside the registry (the
+      # filter test keeps the "outside the registry" group only when it has
+      # rows). A
+      # developer's machine always has one; a fresh macOS runner has none the
+      # runner user can see (discovery sees only the user's own sockets), so
+      # one is started here, on 7726, outside the fixture's services.
+      - name: Playwright
+        shell: bash
+        run: |
+          node -e "require('net').createServer((s) => s.destroy()).listen(7726, '127.0.0.1')" &
+          npx playwright test --reporter=line --trace retain-on-failure
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-test-results-${{ matrix.os }}
+          path: test-results/
+          retention-days: 7

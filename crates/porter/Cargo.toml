@@ -1,0 +1,88 @@
+[package]
+name = "porter"
+version = "2.0.0-dev"
+description = "Local manager of ports and dev services"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "porter"
+path = "src/main.rs"
+
+# Its own runner: a helper process started by these tests must not print
+# the standard harness's lines into the service log it writes.
+[[test]]
+name = "supervisor"
+path = "tests/supervisor.rs"
+harness = false
+
+# The same, for the daemon's tick on live processes.
+[[test]]
+name = "daemon"
+path = "tests/daemon.rs"
+harness = false
+
+# The same, for the live CLI commands against `porter daemon run`.
+[[test]]
+name = "live"
+path = "tests/live.rs"
+harness = false
+
+# The same, for the agent skill's walk (plan T16), read from skills/porter/SKILL.md.
+[[test]]
+name = "skill"
+path = "tests/skill.rs"
+harness = false
+
+# The Windows console and Task Scheduler spike of plan T12 (open question 4).
+[[test]]
+name = "windows_console"
+path = "tests/windows_console.rs"
+harness = false
+
+# The same, for the idle budget measurement of plan T14 (env-gated).
+[[test]]
+name = "idle_budget"
+path = "tests/idle_budget.rs"
+harness = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+bollard = "0.21"
+futures-util = "0.3"
+jsonschema = { version = "0.63", default-features = false }
+lexopt = "0.3"
+regex = "1.13"
+saphyr-parser = "0.4.1"
+serde_json = "1"
+# One sha2 for the crate: the docker context hash (runtime) and the schema
+# hash test both use it.
+sha2 = "0.10"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+tokio = { version = "1", features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+jiff = "1.0"
+# The daemon's HTTP and SSE server (T11): hyper itself, already in the
+# tree through bollard; no web framework.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+# Plain Windows paths: `\\?\` dropped whenever the plain form names the same
+# file, so a child process gets the cwd it would get from a shell.
+dunce = "1.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_WindowsProgramming", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Console", "Win32_Security", "Win32_System_StationsAndDesktops"] }
+
+[dev-dependencies]
+# Test-only: the runtime for #[tokio::test] and the fake Docker engine's
+# socket server (tests/support/fake_docker.rs).
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }

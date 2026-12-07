@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- v3c badge: the mug and its O handle cut out of a disc; 16 px cut without letters -->
+  <mask id="porter-v3c-16" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+    <rect width="64" height="64" fill="#fff"/>
+    <path fill="#000" d="M20.84 20.48H38.84A3.6 3.6 0 0 1 42.44 24.08V24.08A3.6 3.6 0 0 1 38.84 27.68H20.84A3.6 3.6 0 0 1 17.24 24.08V24.08A3.6 3.6 0 0 1 20.84 20.48ZM17.24 20.48A5.4 5.4 0 1 1 28.04 20.48A5.4 5.4 0 1 1 17.24 20.48ZM24.44 20.48A5.4 5.4 0 1 1 35.24 20.48A5.4 5.4 0 1 1 24.44 20.48ZM31.64 20.48A5.4 5.4 0 1 1 42.44 20.48A5.4 5.4 0 1 1 31.64 20.48ZM24.44 24.08H35.24A3.6 3.6 0 0 1 38.84 27.68V44.96A3.6 3.6 0 0 1 35.24 48.56H24.44A3.6 3.6 0 0 1 20.84 44.96V27.68A3.6 3.6 0 0 1 24.44 24.08ZM35.24 34.88A7.2 7.2 0 1 1 49.64 34.88A7.2 7.2 0 1 1 35.24 34.88Z"/>
+    <path fill="#fff" fill-rule="evenodd" d="M38.84 34.88A3.6 3.6 0 1 1 46.04 34.88A3.6 3.6 0 1 1 38.84 34.88Z"/>
+  </mask>
+  <path mask="url(#porter-v3c-16)" d="M2 32A30 30 0 1 1 62 32A30 30 0 1 1 2 32Z"/>
+</svg>

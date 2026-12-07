@@ -1,0 +1,11 @@
+# expect: error port-outside-block
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services:
+      - { port: 45000, id: web, kind: reserved }

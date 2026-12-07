@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MANikishin/porter/main/schema/porter-registry.v2.json
+# Migrated by `porter migrate` from tests/fixtures/e2e-registry.yaml on 2026-11-27 (UTC). The v1 file is left in place.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 7600
+projects:
+  - id: demo
+    title: Демо
+    path: "{{FX}}"
+    blocks: [7720]
+    services:
+      - { port: 7722, id: web, title: http-сервер, kind: process, cmd: [node, http-server.mjs, 7722] }
+      - { port: 7723, id: tunnel, title: "туннель cloudflared: показывает демо-стенд клиенту по внешнему адресу, бронь без команды запуска", kind: reserved }
+      - { port: 7724, id: broken, title: "падает сразу: порт уже занят при старте (EADDRINUSE) — проверка строки проблемы и статуса «упала»", kind: process, cmd: [node, -e, "console.error('Error: listen EADDRINUSE :::7724'); process.exit(1)"] }

@@ -1,0 +1,49 @@
+{
+  "_comment": "Project paths for scripts/docs-audit.ts. The algorithm is generic; only this file is project-specific. See docs/DOCUMENTING.md, section 4. trailerSince must never move forward: that is an amnesty for everything in between.",
+  "docsDir": "docs/functional",
+  "extraDocsDirs": [
+    "docs/architecture"
+  ],
+  "extraDocFiles": [
+    "README.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "AGENTS.md",
+    "docs/release.md"
+  ],
+  "codeDirs": [
+    "web/src",
+    "crates",
+    "scripts",
+    "tests"
+  ],
+  "ignoredDirs": [
+    "node_modules",
+    ".git",
+    "dist",
+    "coverage",
+    "build",
+    "test-results",
+    "playwright-report",
+    "target"
+  ],
+  "domainPrefixes": [
+    "src/",
+    "web/src/",
+    "bin/",
+    "crates/",
+    "schema/"
+  ],
+  "domainFiles": [],
+  "trailerSince": "324c0890472a0707dd93d77344100fe1c820bf55",
+  "modulePatterns": [
+    "^web/src/lib/[^/]+\\.ts$",
+    "^web/src/hooks/[^/]+\\.ts$",
+    "^crates/[^/]+/src/[^/]+\\.rs$",
+    "^crates/[^/]+/src/[^/]+/[^/]+\\.rs$"
+  ],
+  "pagePatterns": [],
+  "moduleDocExempt": {
+    "web/src/lib/utils.ts": "shadcn layout helper (`cn`: clsx + tailwind-merge), no product behaviour"
+  }
+}

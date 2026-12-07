@@ -1,0 +1,790 @@
+//! The command line: arguments → a [`Command`] → the code that runs it.
+//! `local` holds the commands that only touch the registry and never need
+//! the daemon (spec §4).
+//!
+//! Parsing uses `lexopt`, which prints nothing of its own: every message comes
+//! from `crate::strings`. One loop collects positionals, value options and the
+//! arguments after `--` (the command of `porter add`); each command then
+//! takes what it accepts and refuses the rest.
+
+pub mod local;
+pub mod remote;
+pub mod service;
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io::Write;
+use std::path::PathBuf;
+
+use lexopt::{Arg, Parser, ValueExt};
+
+use crate::registry::history::Query;
+use crate::registry::model::{DockerTarget, Health, Service, ServiceKind};
+use crate::strings::{self, cli as msg};
+use crate::ExitCode;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Version,
+    Help,
+    Check {
+        file: Option<PathBuf>,
+        json: bool,
+    },
+    List {
+        project: Option<String>,
+        json: bool,
+    },
+    Book {
+        project: String,
+        activity: String,
+        ports: usize,
+        title: Option<String>,
+        json: bool,
+    },
+    Add {
+        project: String,
+        activity: String,
+        service: Service,
+        json: bool,
+    },
+    Release {
+        project: String,
+        activity: String,
+        json: bool,
+    },
+    History {
+        query: Query,
+        json: bool,
+    },
+    Adopt {
+        path: PathBuf,
+        id: Option<String>,
+        title: Option<String>,
+        /// Ports found in the folder that are not to be adopted.
+        skip: Vec<u16>,
+        json: bool,
+    },
+    Migrate {
+        file: Option<PathBuf>,
+        json: bool,
+    },
+    /// `porter daemon run`: the daemon in the foreground.
+    DaemonRun,
+    /// `porter daemon install [--keep-env]`.
+    DaemonInstall {
+        /// Overrides this shell leaves unset come from the installed entry.
+        keep_env: bool,
+    },
+    DaemonUninstall,
+    Status {
+        json: bool,
+    },
+    Start {
+        key: String,
+        json: bool,
+    },
+    Stop {
+        key: String,
+        json: bool,
+    },
+    Logs {
+        key: String,
+        lines: Option<usize>,
+        follow: bool,
+        json: bool,
+    },
+    Ui,
+}
+
+/// What one command line holds, before the command picks from it.
+#[derive(Default)]
+struct Parts {
+    json: bool,
+    /// `-f` / `--follow` (`porter logs`).
+    follow: bool,
+    /// `--keep-env` (`porter daemon install`).
+    keep_env: bool,
+    positional: Vec<String>,
+    options: BTreeMap<String, Vec<String>>,
+    /// Everything after `--`.
+    tail: Vec<String>,
+}
+
+impl Parts {
+    /// The value of `--name`, at most once.
+    fn one(&mut self, name: &str) -> Result<Option<String>, String> {
+        match self.options.remove(name) {
+            None => Ok(None),
+            Some(mut values) if values.len() == 1 => Ok(values.pop()),
+            Some(_) => Err(msg::given_twice(name)),
+        }
+    }
+    fn many(&mut self, name: &str) -> Vec<String> {
+        self.options.remove(name).unwrap_or_default()
+    }
+    /// Exactly `names.len()` positionals.
+    fn positionals(&mut self, names: &[&str]) -> Result<Vec<String>, String> {
+        if self.positional.len() < names.len() {
+            return Err(msg::missing_argument(names[self.positional.len()]));
+        }
+        if self.positional.len() > names.len() {
+            return Err(msg::unexpected_argument(&self.positional[names.len()]));
+        }
+        Ok(std::mem::take(&mut self.positional))
+    }
+    /// Refuses whatever this command did not take.
+    fn done(self) -> Result<(), String> {
+        if self.follow {
+            return Err(msg::unknown_short('f'));
+        }
+        if self.keep_env {
+            return Err(msg::unknown_long("keep-env"));
+        }
+        if let Some(name) = self.options.keys().next() {
+            return Err(msg::unknown_long(name));
+        }
+        if let Some(arg) = self.tail.first() {
+            return Err(msg::unexpected_argument(arg));
+        }
+        Ok(())
+    }
+}
+
+/// Options that take a value; everything else is a flag or unknown.
+const VALUE_OPTIONS: &[&str] = &[
+    "ports",
+    "title",
+    "port",
+    "cwd",
+    "env",
+    "health",
+    "container",
+    "compose",
+    "service",
+    "project",
+    "since",
+    "id",
+    "skip-port",
+];
+
+/// Turns the arguments (without the program name) into a command, or into the
+/// message to print before the usage.
+pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
+    let mut args: Vec<OsString> = args.into_iter().collect();
+    let tail: Vec<OsString> = match args.iter().position(|a| a == "--") {
+        Some(i) => {
+            let tail = args.split_off(i + 1);
+            args.pop();
+            tail
+        }
+        None => Vec::new(),
+    };
+    let mut p = Parser::from_args(args);
+    let name = match p.next().map_err(describe)? {
+        None | Some(Arg::Short('h')) | Some(Arg::Long("help")) => return Ok(Command::Help),
+        Some(Arg::Short('V')) | Some(Arg::Long("version")) => return Ok(Command::Version),
+        Some(Arg::Value(v)) => v.string().map_err(describe)?,
+        Some(other) => return Err(unexpected(other)),
+    };
+    let mut parts = Parts {
+        tail: tail
+            .into_iter()
+            .map(|a| a.string().map_err(describe))
+            .collect::<Result<_, _>>()?,
+        ..Parts::default()
+    };
+    while let Some(arg) = p.next().map_err(describe)? {
+        match arg {
+            Arg::Long("json") => parts.json = true,
+            Arg::Short('f') | Arg::Long("follow") => parts.follow = true,
+            Arg::Long("keep-env") => parts.keep_env = true,
+            // `-n N` of `porter logs`, kept under its long name.
+            Arg::Short('n') | Arg::Long("lines") => {
+                let value = p.value().map_err(describe)?.string().map_err(describe)?;
+                parts.options.entry("lines".into()).or_default().push(value);
+            }
+            Arg::Short('h') | Arg::Long("help") => return Ok(Command::Help),
+            Arg::Long(option) if VALUE_OPTIONS.contains(&option) => {
+                let option = option.to_string();
+                let value = p.value().map_err(describe)?.string().map_err(describe)?;
+                parts.options.entry(option).or_default().push(value);
+            }
+            Arg::Value(v) => parts.positional.push(v.string().map_err(describe)?),
+            other => return Err(unexpected(other)),
+        }
+    }
+    let json = parts.json;
+    let command = match name.as_str() {
+        "check" => {
+            let file = optional_positional(&mut parts)?;
+            Command::Check {
+                file: file.map(PathBuf::from),
+                json,
+            }
+        }
+        "migrate" => {
+            let file = optional_positional(&mut parts)?;
+            Command::Migrate {
+                file: file.map(PathBuf::from),
+                json,
+            }
+        }
+        "list" => Command::List {
+            project: optional_positional(&mut parts)?,
+            json,
+        },
+        "book" => {
+            let [project, activity]: [String; 2] = parts
+                .positionals(&["project", "activity"])?
+                .try_into()
+                .expect("two");
+            let ports = parts
+                .one("ports")?
+                .ok_or_else(|| msg::missing_option("--ports"))?;
+            let ports = ports
+                .parse::<usize>()
+                .map_err(|_| msg::not_a_count(&ports))?;
+            Command::Book {
+                project,
+                activity,
+                ports,
+                title: parts.one("title")?,
+                json,
+            }
+        }
+        "add" => {
+            let [project, activity, id]: [String; 3] = parts
+                .positionals(&["project", "activity", "service-id"])?
+                .try_into()
+                .expect("three");
+            let service = service_spec(&mut parts, id)?;
+            Command::Add {
+                project,
+                activity,
+                service,
+                json,
+            }
+        }
+        "release" => {
+            let [project, activity]: [String; 2] = parts
+                .positionals(&["project", "activity"])?
+                .try_into()
+                .expect("two");
+            Command::Release {
+                project,
+                activity,
+                json,
+            }
+        }
+        "history" => {
+            let port = optional_positional(&mut parts)?;
+            let project = parts.one("project")?;
+            let since = parts.one("since")?;
+            let query = match (port, project, since) {
+                (Some(port), None, None) => {
+                    Query::Port(port.parse().map_err(|_| msg::not_a_port(&port))?)
+                }
+                (None, Some(project), None) => Query::Project(project),
+                (None, None, Some(since)) => {
+                    if !is_date(&since) {
+                        return Err(msg::not_a_date(&since));
+                    }
+                    Query::Since(since)
+                }
+                _ => return Err(msg::HISTORY_ONE_QUERY.into()),
+            };
+            Command::History { query, json }
+        }
+        "adopt" => {
+            let [path]: [String; 1] = parts.positionals(&["path"])?.try_into().expect("one");
+            let mut skip = Vec::new();
+            for port in parts.many("skip-port") {
+                skip.push(port.parse::<u16>().map_err(|_| msg::not_a_port(&port))?);
+            }
+            Command::Adopt {
+                path: PathBuf::from(path),
+                id: parts.one("id")?,
+                title: parts.one("title")?,
+                skip,
+                json,
+            }
+        }
+        "daemon" => {
+            if json {
+                return Err(msg::unknown_long("json"));
+            }
+            match std::mem::take(&mut parts.positional).as_slice() {
+                [sub] if sub == "run" => Command::DaemonRun,
+                [sub] if sub == "install" => Command::DaemonInstall {
+                    keep_env: std::mem::take(&mut parts.keep_env),
+                },
+                [sub] if sub == "uninstall" => Command::DaemonUninstall,
+                [] => return Err(msg::needs_subcommand("daemon")),
+                [other, ..] => return Err(msg::unexpected_argument(other)),
+            }
+        }
+        "status" => {
+            parts.positionals(&[])?;
+            Command::Status { json }
+        }
+        "start" | "stop" => {
+            let [key]: [String; 1] = parts
+                .positionals(&["project/service"])?
+                .try_into()
+                .expect("one");
+            if name == "start" {
+                Command::Start { key, json }
+            } else {
+                Command::Stop { key, json }
+            }
+        }
+        "logs" => {
+            let [key]: [String; 1] = parts
+                .positionals(&["project/service"])?
+                .try_into()
+                .expect("one");
+            let lines = match parts.one("lines")? {
+                Some(n) => Some(
+                    n.parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=5000).contains(n))
+                        .ok_or_else(|| msg::not_a_line_count(&n))?,
+                ),
+                None => None,
+            };
+            Command::Logs {
+                key,
+                lines,
+                follow: std::mem::take(&mut parts.follow),
+                json,
+            }
+        }
+        "ui" => {
+            if json {
+                return Err(msg::unknown_long("json"));
+            }
+            parts.positionals(&[])?;
+            Command::Ui
+        }
+        other => return Err(msg::unknown_command(other)),
+    };
+    parts.done()?;
+    Ok(command)
+}
+
+fn optional_positional(parts: &mut Parts) -> Result<Option<String>, String> {
+    match parts.positional.len() {
+        0 => Ok(None),
+        1 => Ok(parts.positional.pop()),
+        _ => Err(msg::unexpected_argument(&parts.positional[1])),
+    }
+}
+
+/// A real calendar date written `YYYY-MM-DD` (`2026-02-30` is not one).
+fn is_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && s.parse::<jiff::civil::Date>().is_ok()
+}
+
+/// `porter add`'s service: `--port`, one of `-- <cmd>…`, `--container`,
+/// `--compose` with `--service`, and the optional fields.
+fn service_spec(parts: &mut Parts, id: String) -> Result<Service, String> {
+    let port = parts
+        .one("port")?
+        .ok_or_else(|| msg::missing_option("--port"))?;
+    let port = port.parse::<u16>().map_err(|_| msg::not_a_port(&port))?;
+    let title = parts.one("title")?;
+    let cwd = parts.one("cwd")?;
+    let health = parts.one("health")?.map(|http| Health { http });
+    let mut env = BTreeMap::new();
+    for pair in parts.many("env") {
+        let (k, v) = pair
+            .split_once('=')
+            .filter(|(k, _)| !k.is_empty())
+            .ok_or_else(|| msg::bad_env(&pair))?;
+        env.insert(k.to_string(), v.to_string());
+    }
+    let cmd = std::mem::take(&mut parts.tail);
+    let container = parts.one("container")?;
+    let compose = parts.one("compose")?;
+    let compose_service = parts.one("service")?;
+    let kind = match (cmd.is_empty(), container, compose, compose_service) {
+        (false, None, None, None) => ServiceKind::Process {
+            cmd,
+            cwd: cwd.clone(),
+        },
+        (true, Some(name), None, None) => ServiceKind::Docker(DockerTarget::Container(name)),
+        (true, None, Some(file), Some(service)) => {
+            ServiceKind::Docker(DockerTarget::Compose { file, service })
+        }
+        (true, None, Some(_), None) => return Err(msg::missing_option("--service")),
+        (true, None, None, None) => return Err(msg::ADD_NEEDS_TARGET.into()),
+        _ => return Err(msg::ADD_ONE_TARGET.into()),
+    };
+    if cwd.is_some() && !matches!(kind, ServiceKind::Process { .. }) {
+        return Err(msg::CWD_ONLY_PROCESS.into());
+    }
+    Ok(Service {
+        port,
+        id,
+        title,
+        kind,
+        env,
+        health,
+        outside_block: None,
+    })
+}
+
+fn unexpected(arg: Arg<'_>) -> String {
+    match arg {
+        Arg::Short(c) => msg::unknown_short(c),
+        Arg::Long(name) => msg::unknown_long(name),
+        Arg::Value(v) => msg::unexpected_argument(&v.to_string_lossy()),
+    }
+}
+
+fn describe(e: lexopt::Error) -> String {
+    match e {
+        lexopt::Error::UnexpectedValue { option, .. } => msg::takes_no_value(&option),
+        lexopt::Error::NonUnicodeValue(v) => msg::not_text(&v.to_string_lossy()),
+        lexopt::Error::MissingValue { option } => msg::needs_value(&option.unwrap_or_default()),
+        lexopt::Error::UnexpectedOption(o) => msg::unknown_long(o.trim_start_matches('-')),
+        lexopt::Error::UnexpectedArgument(v) => msg::unexpected_argument(&v.to_string_lossy()),
+        // Only produced by parser features this module does not use.
+        other => other.to_string(),
+    }
+}
+
+/// Runs one command. Output goes to `out`, problems to `err`.
+pub fn run(
+    args: impl IntoIterator<Item = OsString>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> ExitCode {
+    let command = match parse_args(args) {
+        Ok(c) => c,
+        Err(message) => {
+            let _ = writeln!(err, "{}", msg::bad_arguments(message));
+            return ExitCode::User;
+        }
+    };
+    match command {
+        Command::Version => {
+            let _ = writeln!(out, "{}", strings::version_line(env!("CARGO_PKG_VERSION")));
+            ExitCode::Ok
+        }
+        Command::Help => {
+            let _ = writeln!(out, "{}", strings::usage());
+            ExitCode::Ok
+        }
+        Command::Check { file, json } => local::check(file, json, out, err),
+        Command::List { project, json } => local::list(project.as_deref(), json, out, err),
+        Command::Book {
+            project,
+            activity,
+            ports,
+            title,
+            json,
+        } => local::book(&project, &activity, ports, title, json, out, err),
+        Command::Add {
+            project,
+            activity,
+            service,
+            json,
+        } => local::add(&project, &activity, service, json, out, err),
+        Command::Release {
+            project,
+            activity,
+            json,
+        } => local::release(&project, &activity, json, out, err),
+        Command::History { query, json } => local::history(&query, json, out, err),
+        Command::Adopt {
+            path,
+            id,
+            title,
+            skip,
+            json,
+        } => local::adopt(&path, id, title, &skip, json, out, err),
+        Command::Migrate { file, json } => local::migrate(file, json, out, err),
+        Command::DaemonRun => crate::daemon::run::run(err),
+        Command::DaemonInstall { keep_env } => service::install(keep_env, out, err),
+        Command::DaemonUninstall => service::uninstall(out, err),
+        Command::Status { json } => remote::status(json, out, err),
+        Command::Start { key, json } => remote::action(true, &key, json, out, err),
+        Command::Stop { key, json } => remote::action(false, &key, json, out, err),
+        Command::Logs {
+            key,
+            lines,
+            follow,
+            json,
+        } => remote::logs(&key, lines, follow, json, out, err),
+        Command::Ui => remote::ui(out, err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn parses_daemon_install_with_keep_env() {
+        assert_eq!(
+            parse_args(args(&["daemon", "install"])),
+            Ok(Command::DaemonInstall { keep_env: false })
+        );
+        assert_eq!(
+            parse_args(args(&["daemon", "install", "--keep-env"])),
+            Ok(Command::DaemonInstall { keep_env: true })
+        );
+        for other in [
+            &["daemon", "run", "--keep-env"][..],
+            &["list", "--keep-env"],
+        ] {
+            assert_eq!(
+                parse_args(args(other)),
+                Err(msg::unknown_long("keep-env")),
+                "{other:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_check_and_list() {
+        assert_eq!(
+            parse_args(args(&["check"])),
+            Ok(Command::Check {
+                file: None,
+                json: false
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["check", "--json", "my registry.yaml"])),
+            Ok(Command::Check {
+                file: Some("my registry.yaml".into()),
+                json: true
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["list", "demo", "--json"])),
+            Ok(Command::List {
+                project: Some("demo".into()),
+                json: true
+            })
+        );
+        assert_eq!(parse_args(args(&[])), Ok(Command::Help));
+        assert_eq!(parse_args(args(&["-V"])), Ok(Command::Version));
+    }
+
+    #[test]
+    fn parses_the_registry_commands() {
+        assert_eq!(
+            parse_args(args(&[
+                "book", "shop", "stand", "--ports", "2", "--title", "a stand", "--json"
+            ])),
+            Ok(Command::Book {
+                project: "shop".into(),
+                activity: "stand".into(),
+                ports: 2,
+                title: Some("a stand".into()),
+                json: true
+            })
+        );
+        let Ok(Command::Add { service, .. }) = parse_args(args(&[
+            "add", "shop", "stand", "web", "--port", "41001", "--cwd", "./web", "--env", "A=1",
+            "--env", "B=x=y", "--", "npm", "run", "--json",
+        ])) else {
+            panic!()
+        };
+        // After `--` everything is the command, `--json` included.
+        assert_eq!(
+            service.kind,
+            ServiceKind::Process {
+                cmd: vec!["npm".into(), "run".into(), "--json".into()],
+                cwd: Some("./web".into())
+            }
+        );
+        assert_eq!(service.env.get("B").map(String::as_str), Some("x=y"));
+        let Ok(Command::Add { service, .. }) = parse_args(args(&[
+            "add",
+            "shop",
+            "stand",
+            "db",
+            "--port",
+            "41002",
+            "--compose",
+            "compose.yaml",
+            "--service",
+            "db",
+        ])) else {
+            panic!()
+        };
+        assert_eq!(
+            service.kind,
+            ServiceKind::Docker(DockerTarget::Compose {
+                file: "compose.yaml".into(),
+                service: "db".into()
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["history", "41005"])),
+            Ok(Command::History {
+                query: Query::Port(41005),
+                json: false
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["history", "--since", "2026-11-01"])),
+            Ok(Command::History {
+                query: Query::Since("2026-11-01".into()),
+                json: false
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["adopt", "~/code/x", "--id", "x"])),
+            Ok(Command::Adopt {
+                path: "~/code/x".into(),
+                id: Some("x".into()),
+                title: None,
+                skip: vec![],
+                json: false
+            })
+        );
+    }
+
+    #[test]
+    fn adopt_takes_repeated_skip_ports() {
+        assert_eq!(
+            parse_args(args(&[
+                "adopt",
+                "~/code/x",
+                "--skip-port",
+                "3001",
+                "--skip-port",
+                "3002"
+            ])),
+            Ok(Command::Adopt {
+                path: "~/code/x".into(),
+                id: None,
+                title: None,
+                skip: vec![3001, 3002],
+                json: false
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["adopt", "x", "--skip-port", "no"])),
+            Err(msg::not_a_port("no"))
+        );
+    }
+
+    #[test]
+    fn rejects_bad_arguments() {
+        assert_eq!(
+            parse_args(args(&["check", "--x"])),
+            Err("unknown option --x".into())
+        );
+        assert_eq!(
+            parse_args(args(&["list", "a", "b"])),
+            Err("unexpected argument \"b\"".into())
+        );
+        assert_eq!(
+            parse_args(args(&["check", "--json=yes"])),
+            Err("--json takes no value".into())
+        );
+        assert_eq!(
+            parse_args(args(&["nope"])),
+            Err("unknown command \"nope\"".into())
+        );
+        assert_eq!(
+            parse_args(args(&["book", "shop"])),
+            Err("missing <activity>".into())
+        );
+        assert_eq!(
+            parse_args(args(&["book", "shop", "s", "--ports", "x"])),
+            Err("--ports: \"x\" is not a number".into())
+        );
+        assert_eq!(
+            parse_args(args(&["release", "a", "b", "--title", "t"])),
+            Err("unknown option --title".into())
+        );
+        assert_eq!(
+            parse_args(args(&["list", "--", "x"])),
+            Err("unexpected argument \"x\"".into())
+        );
+        assert_eq!(
+            parse_args(args(&["history", "41005", "--project", "p"])),
+            Err(msg::HISTORY_ONE_QUERY.into())
+        );
+        assert_eq!(
+            parse_args(args(&["history", "--since", "26-11-01"])),
+            Err(msg::not_a_date("26-11-01"))
+        );
+        assert!(parse_args(args(&[
+            "add",
+            "p",
+            "a",
+            "s",
+            "--port",
+            "1",
+            "--container",
+            "c",
+            "--",
+            "x"
+        ]))
+        .is_err());
+        assert_eq!(
+            parse_args(args(&[
+                "add",
+                "p",
+                "a",
+                "s",
+                "--port",
+                "1",
+                "--container",
+                "c",
+                "--cwd",
+                "."
+            ])),
+            Err(msg::CWD_ONLY_PROCESS.into())
+        );
+        assert_eq!(
+            parse_args(args(&[
+                "add", "p", "a", "s", "--port", "1", "--env", "=x", "--", "x"
+            ])),
+            Err(msg::bad_env("=x"))
+        );
+        assert_eq!(
+            parse_args(args(&["history", "--since", "2026-02-30"])),
+            Err(msg::not_a_date("2026-02-30"))
+        );
+        assert_eq!(
+            parse_args(args(&["history", "--since", "2026-13-01"])),
+            Err(msg::not_a_date("2026-13-01"))
+        );
+    }
+
+    #[test]
+    fn parses_daemon_run() {
+        assert_eq!(parse_args(args(&["daemon", "run"])), Ok(Command::DaemonRun));
+        assert_eq!(
+            parse_args(args(&["daemon"])),
+            Err("daemon needs a subcommand".into())
+        );
+        assert_eq!(
+            parse_args(args(&["daemon", "stop"])),
+            Err("unexpected argument \"stop\"".into())
+        );
+        assert_eq!(
+            parse_args(args(&["daemon", "run", "--json"])),
+            Err("unknown option --json".into())
+        );
+        assert_eq!(
+            parse_args(args(&["daemon", "run", "--title", "x"])),
+            Err("unknown option --title".into())
+        );
+    }
+}

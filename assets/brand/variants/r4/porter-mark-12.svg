@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- r4 12 p_disc -->
+  <path fill-rule="evenodd" d="M4 32A28 28 0 1 1 60 32A28 28 0 1 1 4 32ZM22 50V14H32A11 11 0 0 1 32 36H29V50ZM29 21H32A4 4 0 0 1 32 29H29Z"/>
+</svg>

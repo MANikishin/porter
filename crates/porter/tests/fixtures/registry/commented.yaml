@@ -1,0 +1,56 @@
+# expect: valid
+# A hand-kept registry: comments, blank lines, flow and block styles, quoted
+# dates. Made up. The writer tests edit it and compare it line by line.
+version: 2
+
+settings:
+  release: next-task   # agents release at the start of the next task
+
+allocation:
+  block_size: 10
+  first_block: 41000
+
+# Ports some tools on this machine grab.
+avoid:
+  - ports: [41009]
+    reason: a demo tool grabs it
+
+projects:
+  # The shop: a long-lived project.
+  - id: demo-shop
+    title: Demo shop
+    path: ~/code/demo-shop
+    blocks: [41000]   # one block is enough for now
+    services:
+      - { port: 41000, id: web, kind: process, cmd: [npm, run, dev] }
+      # The API needs the database first.
+      - port: 41001
+        id: api
+        kind: process
+        cmd: [node, server.js]
+    archive:
+      - id: old-demo
+        title: an old demo
+        opened: "2026-10-01"
+        released: "2026-10-03"
+        services:
+          - { port: 41006, id: deck, kind: process, cmd: [npx, serve, slides] }
+    notes:
+      - { date: "2026-09-01", note: "41007-41008 were demo stands, released" }
+
+  - id: demo-blog
+    title: Demo blog   # hand-written
+    blocks: [41010]
+    services: [{ port: 41010, id: web, kind: process, cmd: [hugo, server] }]
+    activities:
+
+      # A stand someone opened by hand.
+      - id: draft-review
+        title: review of the drafts
+        opened: "2026-11-20"
+        services:
+          - { port: 41011, id: drafts, kind: process, cmd: [hugo, server, -D] }   # drafts on
+
+  - { id: demo-docs, title: Demo docs, blocks: [41020], services: [] }
+
+# end of the registry

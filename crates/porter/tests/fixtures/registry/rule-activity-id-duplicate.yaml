@@ -1,0 +1,22 @@
+# expect: error activity-id-duplicate
+# An open activity reuses the id of an archived one.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services: []
+    activities:
+      - id: stand
+        title: a stand
+        opened: "2026-11-24"
+        services: []
+    archive:
+      - id: stand
+        title: the first stand
+        opened: "2026-11-01"
+        released: "2026-11-02"
+        services: []

@@ -1,0 +1,25 @@
+# expect: valid
+# Archived services may reuse booked ports, ids, foreign and out-of-block ports.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services:
+      - { port: 41000, id: web, kind: reserved }
+    archive:
+      - id: old
+        title: an old stand
+        opened: "2026-10-01"
+        released: "2026-10-02"
+        services:
+          - { port: 41000, id: web, kind: reserved }
+          - { port: 41011, id: foreign, kind: reserved }
+          - { port: 45000, id: far, kind: reserved }
+  - id: beta
+    title: Beta
+    blocks: [41010]
+    services: []

@@ -1,0 +1,18 @@
+# Porter daemon, written by `porter daemon install`; `porter daemon uninstall` removes it.
+[Unit]
+Description=Porter daemon: ports and dev services
+# At most 5 starts in 5 minutes, then systemd gives up.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStart="/opt/example & co/bin/porter" daemon run
+Environment="PORTER_HOME=/srv/demo home/.porter"
+Environment="PORTER_PORT=7726"
+Restart=on-failure
+RestartSec=10
+# 4: the daemon's port is held by another process; a restart cannot help.
+RestartPreventExitStatus=4
+
+[Install]
+WantedBy=default.target

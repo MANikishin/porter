@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- r6 portal-1 -->
+  <path d="M8 53.7V27.7A24 24 0 0 1 56 27.7V53.7H50V27.7A18 18 0 0 0 14 27.7V53.7Z"/>
+  <path fill-rule="evenodd" d="M18 53.7V27.7A14 14 0 0 1 46 27.7V53.7ZM27 29.7A5 5 0 1 1 37 29.7A5 5 0 1 1 27 29.7Z"/>
+</svg>

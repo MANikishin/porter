@@ -1,0 +1,16 @@
+# expect: schema
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services: []
+    activities:
+      - id: stand
+        title: a stand
+        opened: "2026-11-24"
+        released: "2026-11-25"
+        services: []

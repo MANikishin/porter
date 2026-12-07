@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- v3d the foam cap is the bowl of the P, the O hangs under it; 64-unit grid -->
+  <path d="M16.2 10.3A6 6 0 1 1 28.2 10.3A6 6 0 1 1 16.2 10.3ZM27.2 8.3A6 6 0 1 1 39.2 8.3A6 6 0 1 1 27.2 8.3ZM38.2 11.3A5 5 0 1 1 48.2 11.3A5 5 0 1 1 38.2 11.3Z"/>
+  <path fill-rule="evenodd" d="M32.2 44.3A11 11 0 1 1 54.2 44.3A11 11 0 1 1 32.2 44.3ZM37.2 44.3A6 6 0 1 1 49.2 44.3A6 6 0 1 1 37.2 44.3Z"/>
+  <path fill-rule="evenodd" d="M17.2 14.3A5 5 0 0 1 22.2 9.3H38.2A12 12 0 0 1 38.2 33.3H37.2V54.3A5 5 0 0 1 32.2 59.3H22.2A5 5 0 0 1 17.2 54.3ZM37.2 14.3H40.7A3.5 3.5 0 0 1 44.2 17.8V24.8A3.5 3.5 0 0 1 40.7 28.3H37.2Z"/>
+</svg>

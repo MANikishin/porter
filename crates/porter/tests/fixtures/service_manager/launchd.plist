@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Porter daemon, written by `porter daemon install`; `porter daemon uninstall` removes it. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.example.porter</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/example &amp; co/bin/porter</string>
+		<string>daemon</string>
+		<string>run</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PORTER_HOME</key>
+		<string>/srv/demo home/.porter</string>
+		<key>PORTER_PORT</key>
+		<string>7726</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+</dict>
+</plist>

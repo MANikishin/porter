@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- r4 01 usb_c -->
+  <path fill-rule="evenodd" d="M19 19H45A13 13 0 0 1 58 32V32A13 13 0 0 1 45 45H19A13 13 0 0 1 6 32V32A13 13 0 0 1 19 19ZM19 25H45A7 7 0 0 1 52 32V32A7 7 0 0 1 45 39H19A7 7 0 0 1 12 32V32A7 7 0 0 1 19 25Z"/>
+  <path d="M22 30H42A2 2 0 0 1 44 32V32A2 2 0 0 1 42 34H22A2 2 0 0 1 20 32V32A2 2 0 0 1 22 30Z"/>
+</svg>

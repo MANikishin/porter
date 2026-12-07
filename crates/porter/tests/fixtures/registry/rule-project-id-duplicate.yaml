@@ -1,0 +1,14 @@
+# expect: error project-id-duplicate
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services: []
+  - id: alpha
+    title: Alpha again
+    blocks: [41010]
+    services: []

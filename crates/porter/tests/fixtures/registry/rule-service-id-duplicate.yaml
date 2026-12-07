@@ -1,0 +1,18 @@
+# expect: error service-id-duplicate
+# A service id repeats across the project's services and an open activity.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services:
+      - { port: 41000, id: web, kind: reserved }
+    activities:
+      - id: stand
+        title: a stand
+        opened: "2026-11-24"
+        services:
+          - { port: 41001, id: web, kind: reserved }

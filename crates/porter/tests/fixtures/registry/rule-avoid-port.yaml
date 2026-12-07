@@ -1,0 +1,14 @@
+# expect: warning port-in-avoid
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services:
+      - { port: 41009, id: web, kind: reserved }
+avoid:
+  - ports: [41009]
+    reason: a demo tool grabs it

@@ -1,0 +1,140 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Тёмной темы нет; вариант оставлен на классе .dark, чтобы dark:-классы компонентов shadcn не включались от системной темы. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-primary-hover: var(--primary-hover);
+    --color-destructive-hover: var(--destructive-hover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    /* One corner radius, as the wordmark has one (author, 2026-12-05): the shadcn scale collapses to it instead of growing */
+    --radius-xs: var(--radius);
+    --radius-sm: var(--radius);
+    --radius-md: var(--radius);
+    --radius-lg: var(--radius);
+    --radius-xl: var(--radius);
+    --radius-2xl: var(--radius);
+    --radius-3xl: var(--radius);
+    --radius-4xl: var(--radius);
+}
+
+:root {
+  /* Wada Sanzo #335: Vandyke Red accent, Yellow Orange main button, Slate log (author, 2026-12-04). Status colours carry meaning and stay as they were. */
+  --background: #fef5e8;
+  --foreground: #1a2226;
+  --card: #fef5e8;
+  --card-foreground: #1a2226;
+  --popover: #fffcf9;
+  --popover-foreground: #1a2226;
+  /* Main button: white text on Yellow Orange darkened to AA (5.1:1); hover darkens further (6.5:1), never fades (author, 2026-12-04) */
+  --primary: #946521;
+  --primary-foreground: #ffffff;
+  --primary-hover: #7a5722;
+  --secondary: #eee6da;
+  --secondary-foreground: #1a2226;
+  --muted: #eee6da;
+  --muted-foreground: #6c6e6b;
+  --accent: #82241f;
+  --accent-foreground: #ffffff;
+  --destructive: #C2410C;
+  /* Red buttons: white text 5.2:1, hover darkens to 7.3:1 (author, 2026-12-04) */
+  --destructive-hover: #9b340a;
+  --border: #d0cbc1;
+  --input: #d0cbc1;
+  --ring: #82241f;
+  --radius: 2px;
+  --status-ok: #2F7D4F;
+  --status-foreign: #A86A12;
+  --status-error: #C2410C;
+  --log-bg: #28353b;
+  --log-fg: #dfe1e2;
+  --log-muted: #9aa0a3;
+  --log-border: #424d53;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@theme inline {
+  --color-status-ok: var(--status-ok);
+  --color-status-foreign: var(--status-foreign);
+  --color-status-error: var(--status-error);
+  --color-log-bg: var(--log-bg);
+  --color-log-fg: var(--log-fg);
+  --color-log-muted: var(--log-muted);
+  --color-log-border: var(--log-border);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+body { font-family: var(--font-mono); font-size: 11px; }
+
+/* Line icons end with straight cuts, as the wordmark's strokes (variant B, author, 2026-12-05) */
+.lucide { stroke-linecap: butt; stroke-linejoin: miter; }
+
+/* Optical vertical rhythm (author, 2026-12-05): text stands in the rows by its cap height, not by its line box.
+   `cap-line` makes a block exactly one line of the rows' grid tall (19 px, or --cap-line) with the cap height of its own
+   font centred in it: text-box-trim cuts the line box to cap height and baseline, the padding gives back the rest in
+   equal halves. Lines after the first keep the line height, so an expanded text grows by whole lines and its first line
+   stays the reference the dots and buttons stand on. The trim follows the element's own font (the `cap` unit and the
+   trim read the same metric), so it holds on any machine's fonts. Without text-box support the block keeps the plain
+   19 px line, as before. Never on an inline element: the trim and the padding act on block containers only */
+@utility cap-line {
+  line-height: var(--cap-line, 19px);
+  @supports (text-box: trim-both cap alphabetic) {
+    text-box: trim-both cap alphabetic;
+    padding-block: calc((var(--cap-line, 19px) - 1cap) / 2);
+    /* the cap height is fractional, and the layout's 1/64 px rounding left a line 39.98 px: never shorter than a line */
+    min-height: var(--cap-line, 19px);
+  }
+}
+
+/* `ex-line`: as `cap-line`, for a mark whose ink spans the baseline to the x-height (the ":" of a row), not a letter's
+   cap height. Its ink centred on the line by cap height would sit about 1 px low (author's screen, 2026-12-05): the
+   trim cuts to the x-height instead, and the padding centres that. The `ex` unit and the trim read the same metric of
+   the element's own font */
+@utility ex-line {
+  line-height: var(--cap-line, 19px);
+  @supports (text-box: trim-both ex alphabetic) {
+    text-box: trim-both ex alphabetic;
+    padding-block: calc((var(--cap-line, 19px) - 1ex) / 2);
+    min-height: var(--cap-line, 19px);
+  }
+}
+
+/* Focus: one solid 1 px accent line 1 px outside the control (author, 2026-12-05), not shadcn's translucent 3 px ring.
+   An outline follows the border radius, so the line stays concentric with a field's own border */
+@utility focus-line {
+  &:focus-visible {
+    outline: 1px solid var(--ring);
+    outline-offset: 1px;
+  }
+}

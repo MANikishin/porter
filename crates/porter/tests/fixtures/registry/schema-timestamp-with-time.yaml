@@ -1,0 +1,11 @@
+# expect: schema
+# A full timestamp is a date for js-yaml 3, so it fails as an unquoted date.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: 2026-11-26 10:00:00
+    blocks: [41000]
+    services: []

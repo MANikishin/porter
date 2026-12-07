@@ -1,0 +1,15 @@
+# expect: valid
+# Text that starts with a date is text for js-yaml 3 (and ajv-cli): only an
+# exact date or a full timestamp is read as a date.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: 2026-11-26 demo
+    blocks: [41000]
+    services:
+      - { port: 41000, id: web, kind: reserved, title: 2026-11-26T10:00 }
+    notes:
+      - { date: "2026-09-24", note: 2026-09-24 demo stands released }

@@ -1,0 +1,111 @@
+{
+  "at": 1700000000000,
+  "registry": {
+    "ok": false,
+    "file": "/made/up/home/.porter/registry.yaml",
+    "errors": [
+      {
+        "level": "error",
+        "code": "port-duplicate",
+        "message": "made-up error",
+        "path": [
+          "projects",
+          0,
+          "services",
+          1,
+          "port"
+        ],
+        "line": 12
+      }
+    ]
+  },
+  "dockerOk": true,
+  "services": [
+    {
+      "key": "demo/web",
+      "project": "demo",
+      "projectTitle": "Демо",
+      "service": "web",
+      "title": "http-сервер",
+      "port": 7722,
+      "kind": "process",
+      "status": "conflict",
+      "pid": 4101,
+      "holder": "node 4101 · ~/elsewhere",
+      "problem": "порт держит node 4101 · ~/elsewhere",
+      "canStart": false,
+      "canStop": true,
+      "stopNeedsConfirm": true
+    },
+    {
+      "key": "demo/tunnel",
+      "project": "demo",
+      "projectTitle": "Демо",
+      "service": "tunnel",
+      "title": "туннель cloudflared: показывает демо-стенд клиенту по внешнему адресу, бронь без команды запуска",
+      "port": 7723,
+      "kind": "reserved",
+      "status": "conflict",
+      "holder": "docker example-tunnel-1",
+      "container": "example-tunnel-1",
+      "problem": "порт держит docker example-tunnel-1",
+      "canStart": false,
+      "canStop": false,
+      "stopNeedsConfirm": true
+    },
+    {
+      "key": "demo/broken",
+      "project": "demo",
+      "projectTitle": "Демо",
+      "service": "broken",
+      "title": "падает сразу: порт уже занят при старте (EADDRINUSE) — проверка строки проблемы и статуса «упала»",
+      "port": 7724,
+      "kind": "process",
+      "status": "crashed",
+      "problem": "Error: made-up failure",
+      "canStart": true,
+      "canStop": false,
+      "stopNeedsConfirm": false
+    }
+  ],
+  "foreign": [
+    {
+      "port": 7726,
+      "ports": [
+        7726
+      ],
+      "pid": 4102,
+      "pgid": 4000,
+      "command": "python3",
+      "cwd": "/made/up/home/e2e/sub",
+      "guess": "demo",
+      "avoid": "made-up reason",
+      "canStop": true
+    },
+    {
+      "port": 7728,
+      "ports": [
+        7728
+      ],
+      "container": "example-cache-1",
+      "command": "example/cache:1",
+      "cwd": "/made/up/home/e2e/sub",
+      "guess": "demo",
+      "canStop": true
+    }
+  ],
+  "system": [
+    {
+      "port": 7727,
+      "ports": [
+        7727
+      ],
+      "pid": 4103,
+      "pgid": 4103,
+      "command": "launchd-thing",
+      "cwd": "/",
+      "canStop": false
+    }
+  ],
+  "crashed": 1
+}

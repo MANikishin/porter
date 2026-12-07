@@ -1,0 +1,115 @@
+# Release archives (plan T17, runbook docs/release.md).
+#
+# Builds Linux (x86_64, aarch64; static musl) and Windows x64 and attaches
+# them to a DRAFT GitHub Release named v<version>, the version of
+# crates/porter/Cargo.toml. A tag push must match that version.
+#
+# CI cost rule (AGENTS.md): no macOS runner here (x10). The two macOS
+# archives and the final SHA256SUMS over all five archives are built and
+# uploaded from a Mac with scripts/release/publish-macos.sh; the draft is
+# published by hand after that.
+#
+# Actions are pinned by commit; the comment names the release the commit is.
+# The compiler is the one rust-toolchain.toml pins, as on the Mac.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release run at a time, whatever the ref: two runs would refill the
+# same draft.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Empty on workflow_dispatch: build.sh then takes the version from Cargo.toml.
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+jobs:
+  linux:
+    name: Linux (musl, x86_64 + aarch64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Toolchain from rust-toolchain.toml
+        id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '^22.18'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The aarch64 binary is smoke-tested through user-mode QEMU: it is
+      # static, so the emulator needs no aarch64 libraries.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user-static
+      # Both arches linked by rust-lld (build.sh).
+      - run: |
+          qemu="$(command -v qemu-aarch64-static || command -v qemu-aarch64)"
+          scripts/release/build.sh ${TAG:+--tag "$TAG"} --out dist \
+            --smoke-runner "aarch64-unknown-linux-musl=$qemu" \
+            x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: archives-linux
+          path: dist/porter-*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows (x86_64 msvc)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Toolchain from rust-toolchain.toml
+        id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '^22.18'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: scripts/release/build.sh ${TAG:+--tag "$TAG"} --out dist x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: archives-windows
+          path: dist/porter-*
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: archives-*
+          merge-multiple: true
+          path: dist
+      # Creates or refills the draft; never touches a published release;
+      # deletes a stale SHA256SUMS (publish-macos.sh writes it over all five).
+      - run: scripts/release/draft.sh dist

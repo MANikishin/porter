@@ -1,0 +1,6 @@
+# LF everywhere, on every platform: hashes of schema files, fixture line
+# numbers and the docs audit read the bytes as committed. A Windows checkout
+# with core.autocrlf would otherwise turn them into CRLF. Porter itself
+# accepts CRLF registries (crates/porter/tests/registry.rs,
+# crlf_registry_parses_like_lf); this only pins how the repository checks out.
+* text=auto eol=lf

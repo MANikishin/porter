@@ -1,0 +1,16 @@
+# expect: error port-in-foreign-block
+# Only the foreign-block error: advice to add outside_block would not help.
+version: 2
+allocation:
+  block_size: 10
+  first_block: 41000
+projects:
+  - id: alpha
+    title: Alpha
+    blocks: [41000]
+    services:
+      - { port: 41012, id: web, kind: reserved }
+  - id: beta
+    title: Beta
+    blocks: [41010]
+    services: []

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- v3a the O is a real handle: hole tangent to the wall, top joins the foam; 64-unit grid -->
+  <path d="M14.43 19H50.43A5 5 0 0 1 55.43 24V24A5 5 0 0 1 50.43 29H14.43A5 5 0 0 1 9.43 24V24A5 5 0 0 1 14.43 19ZM12.43 19A7 7 0 1 1 26.43 19A7 7 0 1 1 12.43 19ZM24.43 14A7 7 0 1 1 38.43 14A7 7 0 1 1 24.43 14ZM36.43 18A7 7 0 1 1 50.43 18A7 7 0 1 1 36.43 18Z"/>
+  <path fill-rule="evenodd" d="M33.43 38A11 11 0 1 1 55.43 38A11 11 0 1 1 33.43 38ZM38.43 38A6 6 0 1 1 50.43 38A6 6 0 1 1 38.43 38Z"/>
+  <path fill-rule="evenodd" d="M18.43 23H33.43A5 5 0 0 1 38.43 28V54A5 5 0 0 1 33.43 59H18.43A5 5 0 0 1 13.43 54V28A5 5 0 0 1 18.43 23ZM18.43 54V34H25.93A7.5 7.5 0 0 1 25.93 49H23.43V54ZM23.43 39H25.93A2.5 2.5 0 0 1 25.93 44H23.43Z"/>
+</svg>

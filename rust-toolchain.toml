@@ -1,0 +1,7 @@
+# The compiler for every build of this repository: local, CI and the release
+# archives (spec key decisions log, "Rust toolchain pinned for releases").
+# Change it in one commit with the CI image it implies (docs/release.md).
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

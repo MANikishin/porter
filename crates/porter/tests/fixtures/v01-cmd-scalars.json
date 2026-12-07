@@ -1,0 +1,257 @@
+[
+  {
+    "raw": "0755",
+    "ran": "755",
+    "type": "number"
+  },
+  {
+    "raw": "012",
+    "ran": "12",
+    "type": "number"
+  },
+  {
+    "raw": "007",
+    "ran": "7",
+    "type": "number"
+  },
+  {
+    "raw": "0",
+    "ran": "0",
+    "type": "number"
+  },
+  {
+    "raw": "-0",
+    "ran": "0",
+    "type": "number"
+  },
+  {
+    "raw": "+12",
+    "ran": "12",
+    "type": "number"
+  },
+  {
+    "raw": "42",
+    "ran": "42",
+    "type": "number"
+  },
+  {
+    "raw": "1_000",
+    "ran": "1_000",
+    "type": "string"
+  },
+  {
+    "raw": "12_3",
+    "ran": "12_3",
+    "type": "string"
+  },
+  {
+    "raw": "0o17",
+    "ran": "15",
+    "type": "number"
+  },
+  {
+    "raw": "0o0",
+    "ran": "0",
+    "type": "number"
+  },
+  {
+    "raw": "0x1F",
+    "ran": "31",
+    "type": "number"
+  },
+  {
+    "raw": "0xff",
+    "ran": "255",
+    "type": "number"
+  },
+  {
+    "raw": "0b101",
+    "ran": "0b101",
+    "type": "string"
+  },
+  {
+    "raw": "1.5",
+    "ran": "1.5",
+    "type": "number"
+  },
+  {
+    "raw": "3.0",
+    "ran": "3",
+    "type": "number"
+  },
+  {
+    "raw": "1.",
+    "ran": "1",
+    "type": "number"
+  },
+  {
+    "raw": ".5",
+    "ran": "0.5",
+    "type": "number"
+  },
+  {
+    "raw": "-.5",
+    "ran": "-0.5",
+    "type": "number"
+  },
+  {
+    "raw": "1e3",
+    "ran": "1000",
+    "type": "number"
+  },
+  {
+    "raw": "1.0e+3",
+    "ran": "1000",
+    "type": "number"
+  },
+  {
+    "raw": "1e21",
+    "ran": "1e+21",
+    "type": "number"
+  },
+  {
+    "raw": "1e-7",
+    "ran": "1e-7",
+    "type": "number"
+  },
+  {
+    "raw": "2.5e-7",
+    "ran": "2.5e-7",
+    "type": "number"
+  },
+  {
+    "raw": "0.1",
+    "ran": "0.1",
+    "type": "number"
+  },
+  {
+    "raw": "100000000000000000000",
+    "ran": "100000000000000000000",
+    "type": "number"
+  },
+  {
+    "raw": "9007199254740993",
+    "ran": "9007199254740992",
+    "type": "number"
+  },
+  {
+    "raw": ".inf",
+    "ran": "Infinity",
+    "type": "number"
+  },
+  {
+    "raw": "-.Inf",
+    "ran": "-Infinity",
+    "type": "number"
+  },
+  {
+    "raw": "+.INF",
+    "ran": "Infinity",
+    "type": "number"
+  },
+  {
+    "raw": ".nan",
+    "ran": "NaN",
+    "type": "number"
+  },
+  {
+    "raw": ".NaN",
+    "ran": "NaN",
+    "type": "number"
+  },
+  {
+    "raw": "true",
+    "ran": "true",
+    "type": "boolean"
+  },
+  {
+    "raw": "True",
+    "ran": "true",
+    "type": "boolean"
+  },
+  {
+    "raw": "TRUE",
+    "ran": "true",
+    "type": "boolean"
+  },
+  {
+    "raw": "false",
+    "ran": "false",
+    "type": "boolean"
+  },
+  {
+    "raw": "False",
+    "ran": "false",
+    "type": "boolean"
+  },
+  {
+    "raw": "yes",
+    "ran": "yes",
+    "type": "string"
+  },
+  {
+    "raw": "no",
+    "ran": "no",
+    "type": "string"
+  },
+  {
+    "raw": "on",
+    "ran": "on",
+    "type": "string"
+  },
+  {
+    "raw": "off",
+    "ran": "off",
+    "type": "string"
+  },
+  {
+    "raw": "y",
+    "ran": "y",
+    "type": "string"
+  },
+  {
+    "raw": "n",
+    "ran": "n",
+    "type": "string"
+  },
+  {
+    "raw": "1:20",
+    "ran": "1:20",
+    "type": "string"
+  },
+  {
+    "raw": "-1:30",
+    "ran": "-1:30",
+    "type": "string"
+  },
+  {
+    "raw": "190:20:30",
+    "ran": "190:20:30",
+    "type": "string"
+  },
+  {
+    "raw": "2026-11-27x",
+    "ran": "2026-11-27x",
+    "type": "string"
+  },
+  {
+    "raw": "NULLish",
+    "ran": "NULLish",
+    "type": "string"
+  },
+  {
+    "raw": "node",
+    "ran": "node",
+    "type": "string"
+  },
+  {
+    "raw": "--port",
+    "ran": "--port",
+    "type": "string"
+  },
+  {
+    "raw": "8.8.8.8",
+    "ran": "8.8.8.8",
+    "type": "string"
+  }
+]

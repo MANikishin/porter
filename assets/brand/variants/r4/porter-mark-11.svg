@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- r4 11 p_ring -->
+  <path d="M23.16 12.8H23.16A4.5 4.5 0 0 1 27.66 17.3V56.3A4.5 4.5 0 0 1 23.16 60.8H23.16A4.5 4.5 0 0 1 18.66 56.3V17.3A4.5 4.5 0 0 1 23.16 12.8Z"/>
+  <path fill-rule="evenodd" d="M24.66 26.8A14 14 0 1 1 52.66 26.8A14 14 0 1 1 24.66 26.8ZM33.16 26.8A5.5 5.5 0 1 1 44.16 26.8A5.5 5.5 0 1 1 33.16 26.8Z"/>
+</svg>

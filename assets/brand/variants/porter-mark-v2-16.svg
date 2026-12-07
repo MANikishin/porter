@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Porter" fill="currentColor">
+  <title>Porter</title>
+  <!-- v2 pint glass: mirror-symmetric, no handle; 16 px cut without letters -->
+  <path d="M13 20.5A5.5 5.5 0 1 1 24 20.5A5.5 5.5 0 1 1 13 20.5ZM19.5 15A7 7 0 1 1 33.5 15A7 7 0 1 1 19.5 15ZM30.5 15A7 7 0 1 1 44.5 15A7 7 0 1 1 30.5 15ZM40 20.5A5.5 5.5 0 1 1 51 20.5A5.5 5.5 0 1 1 40 20.5ZM17 18H47A4 4 0 0 1 51 22V22A4 4 0 0 1 47 26H17A4 4 0 0 1 13 22V22A4 4 0 0 1 17 18Z"/>
+  <path fill-rule="evenodd" d="M14.5 23H49.5L46 54.2Q45.7 57 42.9 57H21.1Q18.3 57 18 54.2Z"/>
+</svg>

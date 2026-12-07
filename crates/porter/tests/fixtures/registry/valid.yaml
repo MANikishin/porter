@@ -1,0 +1,57 @@
+# expect: valid
+# Every feature of the v2 format once. Made-up values only.
+version: 2
+
+settings:
+  release: next-task
+  system_paths:
+    - /opt/demo-tools
+
+allocation:
+  block_size: 10
+  first_block: 41000
+
+avoid:
+  - ports: [41009]
+    reason: demo tool that grabs this port
+    checked: "2026-11-20"
+
+projects:
+  - id: demo-shop
+    title: Demo shop
+    path: ~/code/demo-shop
+    blocks: [41000]
+    services:
+      - { port: 41000, id: web, kind: process, cmd: [npm, run, dev, --port, 41000], cwd: . }
+      - port: 41001
+        id: api
+        title: API server
+        kind: process
+        cmd: [node, server.js]
+        env: { LOG_LEVEL: debug, WORKERS: 2, VERBOSE: true }
+        health: { http: /health }
+      - { port: 41002, id: db, kind: docker, container: demo-shop-db }
+      - { port: 41003, id: cache, kind: docker, compose: { file: compose.yaml, service: cache } }
+      - { port: 41004, id: tunnel, kind: reserved }
+      - { port: 43000, id: preview, kind: reserved, outside_block: fixed by the preview host }
+    activities:
+      - id: sample-data-stand
+        title: stand on sample data
+        opened: "2026-11-24"
+        services:
+          - { port: 41005, id: stand-web, kind: process, cmd: [npm, run, dev], cwd: . }
+    archive:
+      - id: old-demo
+        title: an old demo
+        opened: "2026-10-01"
+        released: "2026-10-03"
+        services:
+          - { port: 41006, id: deck, kind: process, cmd: [npx, serve, slides] }
+    notes:
+      - { date: "2026-09-01", note: "41007-41008 were demo stands, released" }
+
+  - id: demo-blog
+    title: Demo blog
+    blocks: [41010, 41020]
+    services:
+      - { port: 41010, id: web, kind: process, cmd: [hugo, server, -p, 41010] }
