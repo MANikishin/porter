@@ -10,8 +10,10 @@ function robot(color, show = 'n', opts = {}) {
   const v = k => `style="opacity:${show === k ? 1 : 0}"`
   const st = `stroke="${C.ink}" stroke-width="3"`
   const eye = `stroke="${C.cream}" stroke-width="4.5" stroke-linecap="round" fill="none"`
-  const armUp = opts.armsUp ? 'transform="rotate(-150 23.5 90)"' : ''
-  const armUpR = opts.armsUp ? 'transform="rotate(150 96.5 90)"' : ''
+  // arms: armsUp raises both; armL / armR set each arm's angle in degrees
+  const aL = opts.armL ?? (opts.armsUp ? 150 : 0), aR = opts.armR ?? (opts.armsUp ? -150 : 0) // outward: + for the left arm, - for the right
+  const armUp = aL ? `transform="rotate(${aL} 23.5 90)"` : ''
+  const armUpR = aR ? `transform="rotate(${aR} 96.5 90)"` : ''
   return `
   <ellipse cx="60" cy="153" rx="34" ry="5" fill="${C.ink}" opacity=".14"/>
   <g class="tilt"><g class="bob">
@@ -100,17 +102,6 @@ function bubble(x, y, text, fill, color = C.cream, tail = 'left') {
   const w = text.length * 9.4 + 28, tx = tail === 'left' ? x + 18 : x + w - 30
   return `<g><rect x="${x}" y="${y}" width="${w}" height="38" rx="12" fill="${fill}"/><path d="M${tx} ${y + 37} l8 12 l8 -12 z" fill="${fill}"/>
     <text x="${x + 14}" y="${y + 25}" font-family="JetBrains Mono" font-weight="600" font-size="15.5" fill="${color}">${text}</text></g>`
-}
-// A terminal card an agent holds up: lines starting with "$ " are commands, the others answers
-// With an id, line i is clipped by the rect #<id>-c<i> (class "type"), which the scene widens to type the line
-function term(x, y, lines, tail = 'left', id = '') {
-  const w = Math.max(...lines.map(l => l.length)) * 10.2 + 36, h = lines.length * 26 + 22
-  const tx = tail === 'left' ? x + 24 : x + w - 40
-  const clip = i => id ? `clip-path="url(#${id}-c${i})"` : ''
-  return `<g>${id ? `<defs>${lines.map((l, i) => `<clipPath id="${id}-c${i}"><rect class="type" x="${x + 16}" y="${y + 12 + i * 26}" width="${l.length * 10.2 + 4}" height="26"/></clipPath>`).join('')}</defs>` : ''}
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${C.dark}" stroke="${C.ink}" stroke-width="2"/>
-    <path d="M${tx} ${y + h - 1} l9 13 l9 -13 z" fill="${C.dark}"/>
-    ${lines.map((l, i) => `<text ${clip(i)} x="${x + 18}" y="${y + 32 + i * 26}" font-family="JetBrains Mono" font-weight="600" font-size="17" fill="${l.startsWith('$') ? '#dfe1e2' : '#6fc48f'}">${l}</text>`).join('')}</g>`
 }
 // The caption plate: ink plate with cream text; [[word]] is drawn in orange. Sized to the text after render (fitCaptions)
 function cap(text, y = 668) {

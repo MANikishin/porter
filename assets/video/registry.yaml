@@ -10,7 +10,9 @@ projects:
     path: /Users/dev/projects/shop-app
     blocks: [7600]
     services:
-      - { port: 7600, id: web, title: storefront, kind: process, cmd: [npm, run, dev] }
+      - { port: 7600, id: web, title: web, kind: process, cmd: [npm, run, dev] }
+      - { port: 7601, id: api, title: api, kind: process, cmd: [npm, run, api] }
+      - { port: 7602, id: db, title: db · postgres, kind: docker, container: shop-db }
   - id: blog
     title: blog
     path: /Users/dev/projects/blog

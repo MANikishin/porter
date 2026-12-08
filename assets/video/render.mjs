@@ -11,9 +11,9 @@ import { chromium } from 'playwright'
 const here = dirname(fileURLToPath(import.meta.url))
 const out = join(here, 'out')
 export const FPS = 30, SECONDS = 30, FRAMES = FPS * SECONDS
-const POSTER_AT = 19.7 // scene 7: the panel, the stray row ringed, the cursor settled on its hovered stop button
+const POSTER_AT = 19.0 // scene 7: the panel with the booked demo stand marked NEW, the DEMO window above the blog
 
-if (!existsSync(join(out, 'panel-a.png'))) throw new Error('out/panel-a.png is missing: run capture-panel.mjs first')
+if (!['A', 'B', 'C', 'D'].every((s) => existsSync(join(out, `panel-${s}.png`)))) throw new Error('out/panel-A..D.png are missing: run capture-panel.mjs first')
 const at = process.argv.includes('--at') ? process.argv[process.argv.indexOf('--at') + 1].split(',').map(Number) : null
 
 const ff = (...args) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...args], { stdio: 'inherit' })
@@ -26,7 +26,7 @@ try {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   await page.goto(pathToFileURL(join(here, 'scene.html')).href)
   await page.evaluate(() => window.SCENE_READY)
-  const fonts = await page.evaluate(() => ['700 32px Inter', '600 17px "JetBrains Mono"'].map((f) => document.fonts.check(f)))
+  const fonts = await page.evaluate(() => ['400 16px Inter', '600 16px Inter', '700 32px Inter', '400 11px "JetBrains Mono"', '600 17px "JetBrains Mono"'].map((f) => document.fonts.check(f)))
   if (fonts.includes(false) || errors.length) throw new Error(`scene not ready: fonts ${fonts}, errors ${errors.join('; ')}`)
   const stage = page.locator('#stage')
   const shot = async (seconds, file) => { await page.evaluate((s) => window.seek(s), seconds); await stage.screenshot({ path: file }) }
