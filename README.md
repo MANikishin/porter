@@ -1,5 +1,7 @@
 # Porter
 
+https://github.com/user-attachments/assets/148f61b1-6cb0-47f6-bc60-c06a1baebcb9
+
 [![Checks](https://github.com/MANikishin/porter/actions/workflows/checks.yml/badge.svg)](https://github.com/MANikishin/porter/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
