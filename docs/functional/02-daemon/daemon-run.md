@@ -53,7 +53,7 @@ Another port or folder: `PORTER_PORT=7726 porter daemon run`, `PORTER_HOME=/srv/
 
 | Message | Means | What to do |
 |---|---|---|
-| "porter 2.0.0-dev started on 127.0.0.1:7720", later "SIGTERM received: stopping" (or SIGINT, Ctrl+C, Ctrl+Break) and "stopped; services it started keep running" (also in `daemon.log`) | The daemon started, and later stopped | — |
+| "porter 2.0.0 started on 127.0.0.1:7720", later "SIGTERM received: stopping" (or SIGINT, Ctrl+C, Ctrl+Break) and "stopped; services it started keep running" (also in `daemon.log`) | The daemon started, and later stopped | — |
 | "left the console window it was started with; it runs in the background" (Windows) | The daemon was started with a console of its own (a logon task, or a double-click) and closed it | — |
 | "panic: …" in `daemon.log` | A bug crashed the daemon; the service manager restarts it | Open an issue with that line |
 | "port 7720 is held by node (PID 4242): stop it or set PORTER_PORT" | Something else, often a v0.1 daemon or a second copy, listens on the port | Stop that process, or run on another port with `PORTER_PORT` |
@@ -112,7 +112,7 @@ Another port or folder: `PORTER_PORT=7726 porter daemon run`, `PORTER_HOME=/srv/
 | 2026-12-03 | POR-31 review: the registry watch has its own lock, so a lookup never waits behind a tick; rule 17 |
 | 2026-12-03 | POR-35: the live Docker log loses no line between the tail and the follow; the open question is closed |
 | 2026-12-03 | POR-35 review: row 6 names its limits and the long-line case; `follow_log` of a Docker service has no gap either |
-| 2026-12-03 | T14 idle budget: on macOS the tick probes registry ports without a visible owner in one batch (non-blocking connects, one `poll`, no thread per connect) and discovery's full re-check runs every 10 ticks; measured within budget (spec log row "Idle budget — measured", `docs/release-notes/v2.0.0-draft.md`) |
+| 2026-12-03 | T14 idle budget: on macOS the tick probes registry ports without a visible owner in one batch (non-blocking connects, one `poll`, no thread per connect) and discovery's full re-check runs every 10 ticks; measured within budget (spec log row "Idle budget — measured", `docs/release-notes/v2.0.0.md`) |
 | 2026-12-04 | Re-checked at T15 step 2: `crates/porter/src/daemon/tick.rs` changed only in a test helper (the snapshot gained `blockSize` and each project's `blocks`, `docs/architecture/c4-code.md`); the daemon's behaviour is unchanged |
 | 2026-12-04 | Re-checked at the T15 review: `crates/porter/src/daemon/tick.rs` releases an activity from the panel through the CLI's check (refused while a port listens, [panel-edits.md](panel-edits.md)); the daemon's run is unchanged |
 | 2026-12-05 | POR-36: a re-adopted service keeps its port (`state.json`, then the registry read before `Daemon::adopt()` adopts); rule 18 |

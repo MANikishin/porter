@@ -49,7 +49,7 @@ No macOS runner is used (a macOS minute costs ×10, `AGENTS.md`). One release wo
 4. **Check the draft.** Six assets: five archives and `SHA256SUMS`. Download one archive for your platform, unpack it and run `porter --version`.
 5. **Publish** the draft on GitHub. Only then do the install scripts and the Homebrew formula see it.
 
-A dry run without a tag: `workflow_dispatch` of `release.yml` on a branch creates a draft named after `Cargo.toml`'s version (for example `v2.0.0-dev`). Delete that draft afterwards; it creates no tag until published.
+A dry run without a tag: `workflow_dispatch` of `release.yml` on a branch creates a draft named after `Cargo.toml`'s version (between releases a `-dev` version, for example `v2.1.0-dev`). Delete that draft afterwards; it creates no tag until published.
 
 ## Building locally only
 

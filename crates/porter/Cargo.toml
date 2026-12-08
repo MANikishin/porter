@@ -1,6 +1,6 @@
 [package]
 name = "porter"
-version = "2.0.0-dev"
+version = "2.0.0"
 description = "Local manager of ports and dev services"
 edition.workspace = true
 license.workspace = true

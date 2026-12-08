@@ -36,7 +36,7 @@ flowchart LR
   api -- "Backend" --> tick
 ```
 
-A Cargo workspace at the repository root (`Cargo.toml`) holds one crate, `crates/porter/Cargo.toml`, which is both a library and the `porter` binary. Its `[[test]]` entries with `harness = false` are tests whose binary also plays a helper process; one of them, `crates/porter/tests/skill.rs`, parses every command of the agent skill `skills/porter/SKILL.md` and runs its walk against the binary (`docs/functional/03-agent/agent-skill.md`).
+A Cargo workspace at the repository root (`Cargo.toml`) holds one crate, `crates/porter/Cargo.toml`, which is both a library and the `porter` binary; its `version` is the release version (`2.0.0` for release 1, `docs/release.md`). Its `[[test]]` entries with `harness = false` are tests whose binary also plays a helper process; one of them, `crates/porter/tests/skill.rs`, parses every command of the agent skill `skills/porter/SKILL.md` and runs its walk against the binary (`docs/functional/03-agent/agent-skill.md`).
 
 | Module | Role |
 |---|---|
