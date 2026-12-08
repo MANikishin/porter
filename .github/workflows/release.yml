@@ -52,7 +52,12 @@ jobs:
           cache-dependency-path: web/package-lock.json
       # The aarch64 binary is smoke-tested through user-mode QEMU: it is
       # static, so the emulator needs no aarch64 libraries.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user-static
+      # Newer Ubuntu images dropped the qemu-user-static package; there the
+      # static qemu-aarch64 comes with qemu-user (release dry run 48011639559).
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-user-static \
+            || sudo apt-get install -y -qq --no-install-recommends qemu-user
       # Both arches linked by rust-lld (build.sh).
       - run: |
           qemu="$(command -v qemu-aarch64-static || command -v qemu-aarch64)"

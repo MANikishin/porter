@@ -21,7 +21,7 @@ The install scripts and the Homebrew formula read these names. Changing any of t
 | Targets | Where | How |
 |---|---|---|
 | macOS arm64, x64 | a Mac | `scripts/release/build.sh` (Rust's `x86_64-apple-darwin` target; Rosetta runs the x64 smoke test) |
-| Linux x64, arm64 | `.github/workflows/release.yml` on ubuntu; locally in Docker | static musl, linked by `rust-lld` for both arches. On the runner the arm64 binary's smoke test runs through `qemu-aarch64-static`. Locally: `scripts/release/build-linux-docker.sh` |
+| Linux x64, arm64 | `.github/workflows/release.yml` on ubuntu; locally in Docker | static musl, linked by `rust-lld` for both arches. On the runner the arm64 binary's smoke test runs through user-mode QEMU (`qemu-aarch64-static`, or `qemu-aarch64` from `qemu-user` on images that no longer ship `qemu-user-static`). Locally: `scripts/release/build-linux-docker.sh` |
 | Windows x64 | `.github/workflows/release.yml` on windows | `scripts/release/build.sh` under Git Bash; zipped with 7-Zip |
 
 Every build uses the compiler `rust-toolchain.toml` pins: rustup picks it on the Mac and in CI (the workflows read the channel from the file), and the Docker build's image is `rust:<that version>`. So all five binaries carry the same `/rustc/<commit>` paths of the standard library; one release from two compilers was the reason to pin.
