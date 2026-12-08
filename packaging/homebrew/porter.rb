@@ -5,7 +5,7 @@
 #
 # It installs the prebuilt release archives: no Rust or Node build.
 class Porter < Formula
-  desc "Local manager of ports and dev services: a port registry, a daemon and a web panel"
+  desc "Local manager of ports and dev services: port registry, daemon and web panel"
   homepage "https://github.com/MANikishin/porter"
   license "MIT"
 
