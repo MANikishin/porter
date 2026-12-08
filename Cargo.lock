@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "porter"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
  "bollard",
  "bytes",

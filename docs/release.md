@@ -21,7 +21,7 @@ The install scripts and the Homebrew formula read these names. Changing any of t
 | Targets | Where | How |
 |---|---|---|
 | macOS arm64, x64 | a Mac | `scripts/release/build.sh` (Rust's `x86_64-apple-darwin` target; Rosetta runs the x64 smoke test) |
-| Linux x64, arm64 | `.github/workflows/release.yml` on ubuntu; locally in Docker | static musl, linked by `rust-lld` for both arches. On the runner the arm64 binary's smoke test runs through `qemu-aarch64-static`. Locally: `scripts/release/build-linux-docker.sh` |
+| Linux x64, arm64 | `.github/workflows/release.yml` on ubuntu; locally in Docker | static musl, linked by `rust-lld` for both arches. On the runner the arm64 binary's smoke test runs through user-mode QEMU (`qemu-aarch64-static`, or `qemu-aarch64` from `qemu-user` on images that no longer ship `qemu-user-static`). Locally: `scripts/release/build-linux-docker.sh` |
 | Windows x64 | `.github/workflows/release.yml` on windows | `scripts/release/build.sh` under Git Bash; zipped with 7-Zip |
 
 Every build uses the compiler `rust-toolchain.toml` pins: rustup picks it on the Mac and in CI (the workflows read the channel from the file), and the Docker build's image is `rust:<that version>`. So all five binaries carry the same `/rustc/<commit>` paths of the standard library; one release from two compilers was the reason to pin.
@@ -49,7 +49,7 @@ No macOS runner is used (a macOS minute costs ×10, `AGENTS.md`). One release wo
 4. **Check the draft.** Six assets: five archives and `SHA256SUMS`. Download one archive for your platform, unpack it and run `porter --version`.
 5. **Publish** the draft on GitHub. Only then do the install scripts and the Homebrew formula see it.
 
-A dry run without a tag: `workflow_dispatch` of `release.yml` on a branch creates a draft named after `Cargo.toml`'s version (for example `v2.0.0-dev`). Delete that draft afterwards; it creates no tag until published.
+A dry run without a tag: `workflow_dispatch` of `release.yml` on a branch creates a draft named after `Cargo.toml`'s version (between releases a `-dev` version, for example `v2.1.0-dev`). Delete that draft afterwards; it creates no tag until published.
 
 ## Building locally only
 

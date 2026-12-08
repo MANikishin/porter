@@ -18,7 +18,7 @@ The primary audience is people **without a technical background who make project
 
 | | |
 |---|---|
-| Version | v2 in development on `main` (`porter 2.0.0-dev`): one native Rust binary, the CLI and the daemon. v0.1, the Node.js tool, is tagged `v0.1.0-node-legacy`; its code was removed from the tree in T19 (2026-12-05) |
+| Version | v2.0.0 (release 1): one native Rust binary, the CLI and the daemon with the panel embedded. v0.1, the Node.js tool, is tagged `v0.1.0-node-legacy`; its code was removed from the tree in T19 (2026-12-05) |
 | Platform | macOS, Linux, Windows |
 | State | Plan [2026-11-26-porter-v2.md](superpowers/plans/2026-11-26-porter-v2.md) in progress; the release pipeline (T17) is still open; the public identity is decided (2026-12-07) |
 | License | [MIT](../LICENSE) |
