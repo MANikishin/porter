@@ -91,23 +91,64 @@ shown() {
 	esac
 }
 
-# Whether profile $1 already puts folder $2 on PATH: our block, or a line
-# of the user's own that names the folder (as written, under $HOME or ~) and
-# PATH, and is not a comment.
-profile_adds() {
-	[ -f "$1" ] || return 1
-	grep -qF "$PATH_MARK" "$1" && return 0
-	set -- "$1" "$2"
-	# shellcheck disable=SC2088
-	case $2 in
-	"$HOME"/*) set -- "$1" "$2" "\$HOME/${2#"$HOME"/}" "\${HOME}/${2#"$HOME"/}" "~/${2#"$HOME"/}" ;;
+# $1 as one word for a shell command line: as it is when that is safe,
+# else in single quotes.
+word() {
+	case $1 in
+	*[!A-Za-z0-9/._+-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+	*) printf '%s' "$1" ;;
 	esac
+}
+
+# The ways a profile may name folder $1 as a PATH entry, one per line: as
+# it is, under $HOME, ${HOME} or ~, each with and without a trailing /.
+path_forms() {
+	printf '%s\n%s/\n' "$1" "$1"
+	case $1 in
+	"$HOME"/*)
+		rel=${1#"$HOME"/}
+		# shellcheck disable=SC2016,SC2088
+		printf '%s\n' "\$HOME/$rel" "\$HOME/$rel/" "\${HOME}/$rel" "\${HOME}/$rel/" "~/$rel" "~/$rel/"
+		;;
+	esac
+}
+
+# Whether profile $1 already puts one of the folders $2… on PATH: its exact
+# line as this script writes it, or, on a line that is about PATH (the word
+# PATH or path, or fish_add_path) once comments are cut off, a word that is
+# exactly one of the folder's forms. A folder that merely starts with it
+# (…/bin2), fpath, an alias and a block for another folder do not count.
+profile_adds() {
 	f=$1
 	shift
-	for form in "$@"; do
-		grep -F -- "$form" "$f" | grep -i path | grep -qv '^[[:space:]]*#' && return 0
+	[ -f "$f" ] || return 1
+	forms=
+	for d in "$@"; do
+		grep -qxF -- "$(path_line "$d")" "$f" && return 0
+		forms=$forms$(path_forms "$d")$nl
 	done
-	return 1
+	FORMS=$forms awk '
+		BEGIN { n = split(ENVIRON["FORMS"], want, "\n") }
+		{
+			line = $0
+			sub(/\r$/, "", line)
+			sub(/(^|[ \t])#.*/, "", line)
+			if (line !~ /(^|[^A-Za-z0-9_])(PATH|path)([^A-Za-z0-9_]|$)/ && line !~ /fish_add_path/) next
+			m = split(line, words, /[ \t:="'"'"'();]+/)
+			for (i = 1; i <= m; i++)
+				for (j = 1; j <= n; j++)
+					if (words[i] != "" && words[i] == want[j]) { found = 1; exit }
+		}
+		END { exit !found }
+	' "$f"
+}
+
+# The panel port a Porter entry sets (PORTER_PORT), or nothing.
+entry_port() {
+	case $1 in
+	*.plist) awk 'p { if (match($0, /<string>[0-9]+<\/string>/)) print substr($0, RSTART + 8, RLENGTH - 17); exit } /<key>PORTER_PORT<\/key>/ { p = 1 }' "$1" ;;
+	*) sed -n 's/^Environment="\{0,1\}PORTER_PORT=\([0-9][0-9]*\)"\{0,1\}$/\1/p' "$1" | head -n 1 ;;
+	esac
 }
 
 # Asks on the terminal whether to change the PATH; true for yes. No terminal
@@ -126,6 +167,9 @@ ask_path() {
 	*) return 1 ;;
 	esac
 }
+
+nl='
+'
 
 # Whether the Porter entry `file` runs the binary `exe`.
 runs_binary() {
@@ -245,7 +289,15 @@ main() {
 	[ -f "$tmp/x/porter" ] || fail "$archive holds no porter binary"
 
 	mkdir -p -- "$dir" || fail "cannot create $dir"
+	# The folder as given, when absolute, and as resolved: PATH and a
+	# profile may name either (a symlinked home, a trailing /).
+	given=
+	case $dir in
+	/*) given=$dir ;;
+	esac
+	while [ "${given%/}" != "$given" ] && [ "$given" != / ]; do given=${given%/}; done
 	dir=$(CDPATH='' cd -- "$dir" && pwd -P) || fail "cannot enter $dir"
+	[ "$given" != "$dir" ] || given=
 	dest=$dir/porter
 	upgrade=no
 	[ -e "$dest" ] && upgrade=yes
@@ -283,24 +335,33 @@ main() {
 			fi
 		done
 	fi
-	# The step about the daemon, kept for the end.
+	# The service: re-installed when it runs this binary.
+	port=7720
 	if [ -n "$ours" ]; then
 		say "a Porter service runs this binary ($ours): running \`porter daemon install --keep-env\` again"
 		"$dest" daemon install --keep-env ||
 			fail "the binary is installed, but \`$dest daemon install --keep-env\` failed; run it again"
-		daemon_step="Porter already runs in the background and was restarted on $version"
+		say "Porter already runs in the background and was restarted on $version"
+		port=$(entry_port "$ours")
 	elif [ -n "$other" ]; then
 		say "a Porter service runs another binary ($other); left as it is"
-		daemon_step="A Porter service runs another copy of porter ($other); to switch it to this one, run: porter daemon install"
-	else
-		daemon_step="Run: porter daemon install   (starts Porter now and at every login)"
+		port=$(entry_port "$other")
 	fi
+	[ -n "$port" ] || port=7720
 
 	# PATH. The profile is the one a new terminal window of $SHELL reads.
 	profile=
 	kind=posix
 	case ${SHELL:-} in
-	*/zsh) profile=${ZDOTDIR:-$HOME}/.zshrc ;;
+	*/zsh)
+		# ZDOTDIR is often set in ~/.zshenv, which only zsh reads.
+		zdot=${ZDOTDIR:-}
+		if [ -x "$SHELL" ]; then
+			# shellcheck disable=SC2016
+			out=$("$SHELL" -c 'printf "\n%s" "${ZDOTDIR:-}"' </dev/null 2>/dev/null) && zdot=${out##*"$nl"}
+		fi
+		profile=${zdot:-$HOME}/.zshrc
+		;;
 	*/bash)
 		if [ "$os" = Darwin ]; then
 			# Terminal starts bash as a login shell, which reads the first of
@@ -320,13 +381,21 @@ main() {
 		profile=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/porter.fish
 		kind=fish
 		;;
+	*/tcsh | */csh) kind=csh ;;
 	esac
 	path_step=
 	path_line=
+	on_path=no
 	case ":$PATH:" in
-	*":$dir:"*) ;;
-	*)
-		if [ -n "$profile" ] && profile_adds "$profile" "$dir"; then
+	*":$dir:"* | *":$dir/:"*) on_path=yes ;;
+	esac
+	if [ -n "$given" ]; then
+		case ":$PATH:" in
+		*":$given:"* | *":$given/:"*) on_path=yes ;;
+		esac
+	fi
+	if [ $on_path = no ]; then
+		if [ -n "$profile" ] && profile_adds "$profile" "$dir" ${given:+"$given"}; then
 			say "$(shown "$profile") already adds $dir to your PATH"
 			path_step="Open a new terminal window (or run: source $(shown "$profile"))"
 		else
@@ -334,18 +403,22 @@ main() {
 				say "$dir is not on your PATH yet, so typing \`porter\` would not work"
 				if ask_path; then modify=yes; else modify=no; fi
 			fi
+			written=no
 			if [ -n "$profile" ] && [ "$modify" = yes ]; then
-				mkdir -p -- "$(dirname -- "$profile")" || fail "cannot create the folder of $profile"
 				# A blank line before the block, and one first if the file
-				# does not end with a newline.
-				# (fish's file of its own starts with the block).
+				# does not end with a newline (fish's file of its own starts
+				# with the block). A symlinked profile is appended through
+				# the link.
 				gap='\n'
 				if [ ! -s "$profile" ]; then
 					[ $kind = posix ] || gap=
 				elif [ -n "$(tail -c 1 -- "$profile")" ]; then
 					gap='\n\n'
 				fi
-				{
+				# A profile that cannot be written (read-only, a link into a
+				# read-only store) does not fail the install: the line is
+				# printed instead.
+				if mkdir -p -- "$(dirname -- "$profile")" 2>/dev/null && {
 					if [ $kind = fish ]; then
 						q=$(fish_quoted "$dir")
 						# shellcheck disable=SC2016
@@ -353,12 +426,29 @@ main() {
 					else
 						printf "$gap%s\n%s\n" "$PATH_MARK" "$(path_line "$dir")"
 					fi
-				} >>"$profile" || fail "cannot write to $profile"
-				say "added $dir to your PATH in $(shown "$profile")"
-				path_step="Open a new terminal window (or run: source $(shown "$profile"))"
+				} 2>/dev/null >>"$profile"; then
+					written=yes
+					say "added $dir to your PATH in $(shown "$profile")"
+					path_step="Open a new terminal window (or run: source $(shown "$profile"))"
+				else
+					say "warning: cannot write to $(shown "$profile"); nothing was changed there"
+				fi
+			fi
+			if [ $written = yes ]; then
+				:
 			elif [ $kind = fish ]; then
 				path_step="Add Porter to your PATH: run this line, then open a new terminal window:"
 				path_line="fish_add_path $(fish_quoted "$dir")"
+			elif [ $kind = csh ]; then
+				# shellcheck disable=SC2088
+				rc='~/.cshrc'
+				# shellcheck disable=SC2088
+				case $SHELL in */tcsh) rc='~/.tcshrc' ;; esac
+				path_step="Add Porter to your PATH: add this line to $rc, then open a new terminal window:"
+				case $dir in
+				*[!A-Za-z0-9/._+-]*) path_line="set path = (\"$dir\" \$path)" ;;
+				*) path_line="set path = ($dir \$path)" ;;
+				esac
 			else
 				where=$(shown "$profile")
 				[ -n "$profile" ] || where="your shell's profile"
@@ -366,8 +456,21 @@ main() {
 				path_line=$(path_line "$dir")
 			fi
 		fi
-		;;
-	esac
+	fi
+
+	# The step about the daemon: by the absolute path when `porter` would
+	# run another copy, or when a service of another copy is left alone.
+	run_porter=porter
+	found=$(command -v porter 2>/dev/null || true)
+	if [ -n "$other" ] || { [ -n "$found" ] && ! [ "$found" -ef "$dest" ]; }; then
+		run_porter=$(word "$dest")
+	fi
+	daemon_step=
+	if [ -n "$other" ]; then
+		daemon_step="A Porter service runs another copy of porter ($other); to switch it to this one, run: $run_porter daemon install"
+	elif [ -z "$ours" ]; then
+		daemon_step="Run: $run_porter daemon install   (starts Porter now and at every login)"
+	fi
 
 	# The next steps, the last lines printed.
 	printf '\nNext steps:\n'
@@ -377,8 +480,11 @@ main() {
 		[ -z "$path_line" ] || printf '       %s\n' "$path_line"
 		n=$((n + 1))
 	fi
-	printf '  %s. %s\n' $n "$daemon_step"
-	printf '  %s. Open http://127.0.0.1:%s in your browser\n' $((n + 1)) "${PORTER_PORT:-7720}"
+	if [ -n "$daemon_step" ]; then
+		printf '  %s. %s\n' $n "$daemon_step"
+		n=$((n + 1))
+	fi
+	printf '  %s. Open http://127.0.0.1:%s in your browser\n' $n "$port"
 }
 
 main "$@"

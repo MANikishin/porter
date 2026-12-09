@@ -12,8 +12,8 @@
 # If that folder is not on the user's PATH, it asks (Read-Host) whether to
 # add it, and with a yes adds it to the user PATH (once, no administrator
 # rights) and to this session's, so `porter` works in this window at once.
-# A non-interactive session or no yes: nothing is changed. The last lines it
-# prints are the numbered next steps.
+# A non-interactive session, redirected standard input or no yes: nothing is
+# changed. The last lines it prints are the numbered next steps.
 #
 # The work runs in a script block (`& { … }`): under `iex` nothing it sets,
 # $ErrorActionPreference included, stays in the user's session, and a
@@ -77,11 +77,18 @@ param(
         }
     }
 
+    # Test hooks: with PORTER_INSTALL_TEST_HOOKS=1, functions of these names
+    # the caller defined replace the ones below, so the tests never read or
+    # write a real user PATH and can answer the question. Without it the
+    # script always uses its own.
+    $hooks = $env:PORTER_INSTALL_TEST_HOOKS -eq '1'
+    function Test-Hooked([string]$Name) { $hooks -and [bool](Get-Command $Name -CommandType Function -ErrorAction SilentlyContinue) }
+    # Asked once, before the script defines its own functions of these names.
+    $hookedAnswer = Test-Hooked Read-PorterInstallAnswer
+
     # The user's PATH as stored (REG_EXPAND_SZ: %USERPROFILE%\… entries stay
     # unexpanded, which [Environment]::SetEnvironmentVariable would lose).
-    # The tests define both functions before running the script, so they
-    # never touch a real user PATH.
-    if (-not (Get-Command Get-PorterInstallUserPath -ErrorAction SilentlyContinue)) {
+    if (-not (Test-Hooked Get-PorterInstallUserPath)) {
         function Get-PorterInstallUserPath {
             if ($IsWindows -eq $false) { return $null }
             $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
@@ -89,16 +96,33 @@ param(
             try { return $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } finally { $key.Dispose() }
         }
     }
-    if (-not (Get-Command Set-PorterInstallUserPath -ErrorAction SilentlyContinue)) {
+    if (-not (Test-Hooked Set-PorterInstallUserPath)) {
         function Set-PorterInstallUserPath([string]$Value) {
-            if ($IsWindows -eq $false) { Fail 'the user PATH can be changed on Windows only' }
+            if ($IsWindows -eq $false) { throw 'the user PATH can be changed on Windows only' }
             $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
             try { $key.SetValue('Path', $Value, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Dispose() }
-            # Setting a user variable through .NET broadcasts WM_SETTINGCHANGE,
-            # so windows opened from now on see the new PATH.
-            [Environment]::SetEnvironmentVariable('PORTER_INSTALL_REFRESH', '1', 'User')
+            # Windows opened from now on see the new PATH once WM_SETTINGCHANGE
+            # is broadcast. Both .NET Framework and .NET broadcast it after any
+            # user-variable call, also one deleting a variable that is not
+            # there, which writes nothing (see install.md, key decisions).
             [Environment]::SetEnvironmentVariable('PORTER_INSTALL_REFRESH', $null, 'User')
         }
+    }
+    # The answer to the question, or $null for none. Standard input that is
+    # redirected (a pipe, a file, an empty one) is no answer: Read-Host would
+    # read "" from it, which is the default yes.
+    if (-not $hookedAnswer) {
+        function Read-PorterInstallAnswer {
+            if ([Console]::IsInputRedirected) { return $null }
+            try { return Read-Host } catch { return $null }
+        }
+    }
+    # Whether a question can be asked at all: not in a -NonInteractive
+    # session, nor with standard input redirected.
+    function Test-CanAsk {
+        if ($hookedAnswer) { return $true }
+        if ([Console]::IsInputRedirected) { return $false }
+        return -not ([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^-noni' })
     }
 
     # Whether the folder is one of the entries of a PATH value.
@@ -239,17 +263,14 @@ param(
             Say "installed $Dest ($Version)"
         }
 
-        # The step about the daemon, kept for the end.
+        # The service: re-installed when it runs this binary.
         if ($ours) {
             Say 'the Porter task ran this binary: running `porter daemon install --keep-env` again'
             & $Dest daemon install --keep-env
             if ($LASTEXITCODE -ne 0) { Fail "the binary is installed, but ``$Dest daemon install --keep-env`` failed; run it again" }
-            $daemonStep = "Porter already runs in the background and was restarted on $Version"
+            Say "Porter already runs in the background and was restarted on $Version"
         } elseif ($other) {
             Say "the Porter task $($other.TaskPath)$($other.TaskName) runs another binary; left as it is"
-            $daemonStep = "A Porter task runs another copy of porter ($($other.TaskPath)$($other.TaskName)); to switch it to this one, run: porter daemon install"
-        } else {
-            $daemonStep = 'Run: porter daemon install   (starts Porter now and at every logon)'
         }
 
         # PATH: the user's, stored, and this session's.
@@ -259,33 +280,59 @@ param(
             if (-not (Test-InPath $env:Path $InstallDir)) { $env:Path = "$InstallDir;$env:Path" }
         } elseif (-not (Test-InPath $env:Path $InstallDir)) {
             if ($Modify -eq 'ask') {
-                Say "$InstallDir is not on your PATH yet, so typing ``porter`` would not work"
-                # Read-Host throws in a non-interactive session and returns
-                # $null at the end of input: both are no answer, so no change.
-                $answer = $null
-                try { $answer = Read-Host 'Add Porter to your PATH so you can type `porter`? [Y/n]' } catch { $answer = $null }
-                $Modify = if ($null -ne $answer -and $answer.Trim() -match '^(|y|yes)$') { 'yes' } else { 'no' }
+                $Modify = 'no'
+                if (Test-CanAsk) {
+                    Say "$InstallDir is not on your PATH yet, so typing ``porter`` would not work"
+                    Write-Host -NoNewline 'Add Porter to your PATH so you can type `porter`? [Y/n] '
+                    $answer = Read-PorterInstallAnswer
+                    if ($null -eq $answer) { Write-Host '' }
+                    if ($null -ne $answer -and $answer.Trim() -match '^(|y|yes)$') { $Modify = 'yes' }
+                }
             }
+            $added = $false
             if ($Modify -eq 'yes') {
                 $new = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
-                Set-PorterInstallUserPath $new
+                # A user PATH that cannot be written (a policy, a locked key)
+                # does not fail the install: the way to add it is printed.
+                try {
+                    Set-PorterInstallUserPath $new
+                    $added = $true
+                } catch {
+                    Say "warning: cannot change your user PATH ($($_.Exception.Message)); nothing was changed"
+                }
+            }
+            if ($added) {
                 $env:Path = "$InstallDir;$env:Path"
                 Say "added $InstallDir to your user PATH"
             } else {
-                $quoted = $InstallDir -replace "'", "''"
+                $again = '& ([scriptblock]::Create((irm https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.ps1))) -Yes'
+                $default = if ($env:LOCALAPPDATA) { (Join-Path $env:LOCALAPPDATA 'Programs\porter').TrimEnd('\') } else { $null }
+                if ($InstallDir.TrimEnd('\') -ne $default) { $again += " -InstallDir '$($InstallDir -replace "'", "''")'" }
                 $pathStep = @(
-                    'Add Porter to your PATH: run this line, then open a new PowerShell window:',
-                    "     [Environment]::SetEnvironmentVariable('Path', '$quoted;' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+                    'Add Porter to your PATH: run the installer again and press Enter at the question, or run:',
+                    "     $again"
                 )
             }
         }
 
-        # The next steps, the last lines printed.
-        $port = if ($env:PORTER_PORT) { $env:PORTER_PORT } else { '7720' }
+        # The step about the daemon: by the full path when `porter` would run
+        # another copy, or when a task of another copy is left alone.
+        $runPorter = 'porter'
+        $found = Get-Command porter -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($other -or ($found -and $found.Source -ne $Dest)) { $runPorter = "& '$($Dest -replace "'", "''")'" }
+        $daemonStep = $null
+        if ($other) {
+            $daemonStep = "A Porter task runs another copy of porter ($($other.TaskPath)$($other.TaskName)); to switch it to this one, run: $runPorter daemon install"
+        } elseif (-not $ours) {
+            $daemonStep = "Run: $runPorter daemon install   (starts Porter now and at every logon)"
+        }
+
+        # The next steps, the last lines printed. (The task sets no port of
+        # its own: the panel is on the default one.)
         $steps = @()
         if ($pathStep) { $steps += , $pathStep }
-        $steps += , @($daemonStep)
-        $steps += , @("Open http://127.0.0.1:$port in your browser")
+        if ($daemonStep) { $steps += , @($daemonStep) }
+        $steps += , @('Open http://127.0.0.1:7720 in your browser')
         Write-Host ''
         Write-Host 'Next steps:'
         $n = 1
