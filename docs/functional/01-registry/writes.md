@@ -110,3 +110,4 @@ There is nothing to run: `porter book`, `add`, `release` and `adopt` and the pan
 | 2026-12-07 | Checked at T17b: `strings.rs` gained only the `service` message `kept_env` and the `--keep-env` line of the usage; nothing of this feature changed |
 | 2026-12-07 | Checked at the T17b re-review: `strings.rs` gained only the `service` messages `kept_port_invalid` and `unreadable_env`; nothing of this feature changed |
 | 2026-12-09 | Checked at POR-48: `strings.rs` gained module `help` and `cli/local.rs` changed only `migrate()`'s missing-file message; section 5 names module `help` as the usage's place; the writer is unchanged |
+| 2026-12-09 | Checked at the POR-48 review: `strings.rs` changed only three help lines (`check`, `migrate`, `logs`); the writer is unchanged |

@@ -54,7 +54,7 @@ pub mod help {
             usage: &["porter check [file] [--json]"],
             arguments: &[(
                 "[file]",
-                "the file to check (default: the registry in use, ~/.porter/registry.yaml or PORTER_REGISTRY)",
+                "the file to check (default: the registry in use, registry.yaml in Porter's home, ~/.porter or PORTER_HOME, or the file PORTER_REGISTRY names)",
             )],
             options: &[JSON],
             note: "Each problem is one line: file:line, error or warning, the rule, the message.",
@@ -183,7 +183,7 @@ pub mod help {
             usage: &["porter migrate <v1-file> [--json]"],
             arguments: &[("<v1-file>", "the v1 registry file; it is left as it is")],
             options: &[JSON],
-            note: "Writes the new registry to ~/.porter/registry.yaml (or PORTER_REGISTRY), and only when no file is there yet.",
+            note: "Writes the new registry to registry.yaml in Porter's home (~/.porter or PORTER_HOME), or to the file PORTER_REGISTRY names, and only when no file is there yet.",
             examples: &["porter migrate ~/old/port-registry.yaml"],
             exit: "0 written, 1 refused (nothing written), 2 the v1 file is not found",
         },
@@ -227,7 +227,7 @@ pub mod help {
             arguments: &[KEY],
             options: &[
                 ("-n N, --lines N", "the last N lines, 1 to 5000 (default: 200)"),
-                ("-f, --follow", "keep printing new lines until Ctrl+C"),
+                ("-f, --follow", "keep printing new lines until Ctrl+C; ends with exit 1 when the daemon stops"),
                 JSON,
             ],
             note: "",

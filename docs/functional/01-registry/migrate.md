@@ -103,3 +103,4 @@ Exit codes: **0** written; **1** the v1 file is not a valid v1 registry, the res
 | 2026-12-07 | Checked at T17b: `strings.rs` gained only the `service` message `kept_env` and the `--keep-env` line of the usage; nothing of this feature changed |
 | 2026-12-07 | Checked at the T17b re-review: `strings.rs` gained only the `service` messages `kept_port_invalid` and `unreadable_env`; nothing of this feature changed |
 | 2026-12-09 | POR-48: without its file `migrate` prints its own help after the message, not the list of every command ([command-help.md](../03-agent/command-help.md)); the rest is unchanged |
+| 2026-12-09 | Checked at the POR-48 review: `cli/mod.rs` now takes long options from `VALUE_OPTIONS` and `FLAG_OPTIONS` (`--lines` joined the first, `-n` stays its short form) and treats a bundle such as `-fh` as help again; the help of `migrate` names the target the same way as section 2 (Porter's home or PORTER_REGISTRY); `migrate` is unchanged |

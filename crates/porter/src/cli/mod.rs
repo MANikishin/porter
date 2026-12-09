@@ -152,8 +152,12 @@ impl Parts {
     }
 }
 
-/// Options that take a value; everything else is a flag or unknown.
+/// Long options that take no value. `-f` is `--follow`, `-h` is `--help`.
+const FLAG_OPTIONS: &[&str] = &["json", "follow", "keep-env", "help"];
+
+/// Long options that take a value. `-n N` is `--lines N`.
 const VALUE_OPTIONS: &[&str] = &[
+    "lines",
     "ports",
     "title",
     "port",
@@ -200,11 +204,19 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, S
     };
     while let Some(arg) = p.next().map_err(describe)? {
         match arg {
-            Arg::Long("json") => parts.json = true,
-            Arg::Short('f') | Arg::Long("follow") => parts.follow = true,
-            Arg::Long("keep-env") => parts.keep_env = true,
+            Arg::Short('f') => parts.follow = true,
+            // Reached only through a bundle such as `-fh`, which the help
+            // pre-scan does not take apart.
+            Arg::Short('h') => return help_topic(&name),
+            Arg::Long(flag) if FLAG_OPTIONS.contains(&flag) => match flag {
+                "json" => parts.json = true,
+                "follow" => parts.follow = true,
+                "keep-env" => parts.keep_env = true,
+                "help" => return help_topic(&name),
+                other => unreachable!("flag --{other} has no field"),
+            },
             // `-n N` of `porter logs`, kept under its long name.
-            Arg::Short('n') | Arg::Long("lines") => {
+            Arg::Short('n') => {
                 let value = p.value().map_err(describe)?.string().map_err(describe)?;
                 parts.options.entry("lines".into()).or_default().push(value);
             }
@@ -389,7 +401,7 @@ fn help_request(args: &[OsString]) -> Option<Result<Command, String>> {
     while i < words.len() {
         match words[i] {
             "-h" | "--help" => flag = true,
-            "-n" | "--lines" => i += 1,
+            "-n" => i += 1,
             w if w
                 .strip_prefix("--")
                 .is_some_and(|name| VALUE_OPTIONS.contains(&name)) =>
@@ -401,10 +413,7 @@ fn help_request(args: &[OsString]) -> Option<Result<Command, String>> {
         }
         i += 1;
     }
-    let topic = |name: &str| match strings::help::topic(name) {
-        Some(t) => Ok(Command::Help(Some(t.name))),
-        None => Err(msg::unknown_command(name)),
-    };
+    let topic = help_topic;
     if words.first() == Some(&"help") {
         return Some(match positional.as_slice() {
             [_] => Ok(Command::Help(None)),
@@ -420,6 +429,17 @@ fn help_request(args: &[OsString]) -> Option<Result<Command, String>> {
         None => Ok(Command::Help(None)),
         Some(name) => topic(name),
     })
+}
+
+/// The help of command `name`; `porter help help` is the list of commands.
+fn help_topic(name: &str) -> Result<Command, String> {
+    if name == "help" {
+        return Ok(Command::Help(None));
+    }
+    match strings::help::topic(name) {
+        Some(t) => Ok(Command::Help(Some(t.name))),
+        None => Err(msg::unknown_command(name)),
+    }
 }
 
 fn optional_positional(parts: &mut Parts) -> Result<Option<String>, String> {
@@ -975,20 +995,90 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_option_the_parser_takes_is_in_some_help() {
-        let all: String = strings::help::TOPICS
-            .iter()
-            .map(|t| strings::help::command(t.name).unwrap())
-            .collect();
-        for option in VALUE_OPTIONS
-            .iter()
-            .chain(&["json", "follow", "keep-env", "lines"])
-        {
-            assert!(all.contains(&format!("--{option}")), "--{option}");
+    /// Whether `command` (its first example) accepts `--option`.
+    fn accepts(topic: &strings::help::Topic, option: &str) -> bool {
+        let example = words(topic.examples[0]);
+        let mut line = vec![example[1].clone(), format!("--{option}")];
+        if VALUE_OPTIONS.contains(&option) {
+            line.push("x".into());
         }
-        for short in ["-n", "-f"] {
-            assert!(all.contains(short), "{short}");
+        line.extend(example[2..].iter().cloned());
+        !matches!(
+            parse_args(line.iter().map(OsString::from)),
+            Err(ref e) if e.starts_with("unknown option")
+        )
+    }
+
+    /// The options a topic's rows name, as exact tokens (`-n N, --lines N`
+    /// names `--lines`).
+    fn rows(topic: &strings::help::Topic) -> Vec<String> {
+        topic
+            .options
+            .iter()
+            .flat_map(|(name, _)| name.split([' ', ',']))
+            .filter(|w| w.len() > 2 && w.starts_with("--"))
+            .map(|w| w.trim_start_matches("--").to_string())
+            .collect()
+    }
+
+    #[test]
+    fn every_option_a_command_takes_has_a_row_in_its_help() {
+        for topic in strings::help::TOPICS {
+            let rows = rows(topic);
+            for option in VALUE_OPTIONS.iter().chain(FLAG_OPTIONS) {
+                if *option == "help" {
+                    continue;
+                }
+                let accepted = accepts(topic, option);
+                assert_eq!(
+                    accepted,
+                    rows.iter().any(|r| r == option),
+                    "porter {}: the parser {} --{option}, but its help {}",
+                    topic.name,
+                    if accepted { "takes" } else { "refuses" },
+                    if accepted {
+                        "has no row for it"
+                    } else {
+                        "has a row for it"
+                    },
+                );
+            }
+            // A row for an option the parser does not know at all.
+            for row in &rows {
+                assert!(
+                    VALUE_OPTIONS.contains(&row.as_str()) || FLAG_OPTIONS.contains(&row.as_str()),
+                    "porter {}: --{row}",
+                    topic.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bundled_short_flags_still_ask_for_help() {
+        assert_eq!(
+            parse_args(args(&["logs", "a/b", "-fh"])),
+            Ok(Command::Help(Some("logs")))
+        );
+        assert_eq!(
+            parse_args(args(&["nope", "-fh"])),
+            Err(msg::unknown_command("nope"))
+        );
+    }
+
+    #[test]
+    fn help_help_is_the_list() {
+        assert_eq!(parse_args(args(&["help", "help"])), Ok(Command::Help(None)));
+        // Options after `help` are ignored; `--json` does not change help.
+        for form in [
+            &["help", "book", "--json"][..],
+            &["book", "--help", "--json"],
+        ] {
+            assert_eq!(
+                parse_args(args(form)),
+                Ok(Command::Help(Some("book"))),
+                "{form:?}"
+            );
         }
     }
 

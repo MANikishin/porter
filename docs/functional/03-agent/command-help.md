@@ -19,7 +19,7 @@ Porter is used by people who are not programmers and by their AI agents. Both le
 | 3 | `porter book shop` (a mistake) | The message, "missing <activity>", then the help of `book` on stderr; exit 1 |
 | 4 | `porter help nope`, `porter nope --help` | "unknown command \"nope\"", then the list of commands on stderr; exit 1 |
 
-Help goes to stdout and exits 0. The daemon's subcommands share one help: `porter daemon --help`, also `porter daemon install --help`.
+Help goes to stdout and exits 0. `--json` does not change it: help is always text. After `porter help`, options are ignored (`porter help book --json` is the help of `book`). The daemon's subcommands share one help: `porter daemon --help`, also `porter daemon install --help`.
 
 ## 3. Rules
 
@@ -32,7 +32,8 @@ Help goes to stdout and exits 0. The daemon's subcommands share one help: `porte
 | 5 | An unknown command, with `help` or `--help`, exits 1 with the message and the list of commands | `help_for_an_unknown_command_is_an_error`, `help_for_an_unknown_command_exits_1_with_the_usage` |
 | 6 | A mistake in a known command prints that command's help, not the list (also `porter migrate` without its file) | `a_mistake_in_a_command_prints_that_commands_help` |
 | 7 | Every example in every help is parsed by the real parser as a call of its own command | `every_example_in_the_help_parses_as_its_command` |
-| 8 | Every option the parser accepts is named in some command's help | `every_option_the_parser_takes_is_in_some_help` |
+| 8 | For every command and every long option the parser knows (`VALUE_OPTIONS` and `FLAG_OPTIONS` in `crates/porter/src/cli/mod.rs`), the command's help has a row naming the option exactly when the command accepts it (tried on the command's first example); a row for an option the parser does not know fails too | `every_option_a_command_takes_has_a_row_in_its_help` |
+| 9 | A bundle of short flags holding `h` (`-fh`) asks for help too; `porter help help` prints the list of commands | `bundled_short_flags_still_ask_for_help`, `help_help_is_the_list` |
 
 ## 4. Messages and what to do about them
 
@@ -71,3 +72,4 @@ Help goes to stdout and exits 0. The daemon's subcommands share one help: `porte
 | Date | Change |
 |---|---|
 | 2026-12-09 | Created: per-command help (POR-48) |
+| 2026-12-09 | POR-48 review: the option test checks each command's own rows (rule 8), `-fh` and `porter help help` (rule 9); the help of `check` and `migrate` names Porter's home, of `logs -f` the exit when the daemon stops |
