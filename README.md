@@ -109,10 +109,10 @@ irm https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.p
 
 It asks `Add Porter to your PATH so you can type porter? [Y/n]`. Press Enter: that means yes, and it adds Porter's folder to your user PATH. The `porter` command works in this window at once. It ends with "Next steps", the same as steps 3 and 4 below.
 
-> **Answered `n`?** Add the folder yourself, then close PowerShell and open it again:
+> **Answered `n`, or it did not ask?** Run the command from this step again and press Enter at the question. If it still does not ask, this adds the folder without asking:
 >
 > ```powershell
-> [Environment]::SetEnvironmentVariable('Path', "$env:LOCALAPPDATA\Programs\porter;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')
+> & ([scriptblock]::Create((irm https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.ps1))) -Yes
 > ```
 
 Check it:
