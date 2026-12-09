@@ -23,7 +23,7 @@ It is made for people who run many projects side by side, often built with AI co
 
 - **Port.** Every program that serves something on your computer (a website you are building, a database, a preview) listens on a numbered "door" called a port. `localhost:3000` means port 3000. Two programs cannot use the same port at once, and that is where "port already in use" comes from.
 - **Terminal.** The app where you type commands. Each step below says how to open it. Type or paste one command at a time and press Enter after each.
-- **PATH.** The list of folders your terminal looks in when you type a command name. Porter installs into a folder that may not be on that list yet, so one step adds it.
+- **PATH.** The list of folders your terminal looks in when you type a command name. Porter installs into a folder that may not be on that list yet, so the installer offers to add it.
 - **Daemon.** A program that runs in the background without a window. Porter's daemon watches your ports and serves the panel.
 - **Registry.** Porter's file with your projects and their ports. You do not have to write it yourself: `porter adopt` creates it.
 
@@ -45,25 +45,23 @@ Pick your system and follow its steps from top to bottom. You do not need admini
 curl -fsSL https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.sh | sh
 ```
 
-It ends with `installed …/.local/bin/porter (2.0.0)`. It also says "next: run `porter daemon install`" and that the folder "is not on your PATH". Skip those for now: step 3 handles the PATH, and step 5 is `porter daemon install`.
+It asks `Add Porter to your PATH so you can type porter? [Y/n]`. Press Enter: that means yes, and it adds Porter's folder to your PATH. It ends with "Next steps", the same as steps 3 to 5 below.
 
-**3. Make the `porter` command available.**
+> **Answered `n`, or it did not ask?** Add the folder yourself, then go on with step 3:
+>
+> ```bash
+> echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+> ```
 
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-```
-
-This adds Porter's folder to your PATH in the settings file of the Mac's terminal. It prints nothing.
-
-**4. Close Terminal and open it again** (`⌘ Q`, then step 1). Then check:
+**3. Close Terminal and open it again** (`⌘ Q`, then step 1). Then check:
 
 ```bash
 porter --version
 ```
 
-It prints `porter 2.0.0`. If it says `command not found: porter`, repeat step 3 and reopen Terminal.
+It prints `porter 2.0.0`. If it says `command not found: porter`, run the command from step 2 again, answer with Enter, and reopen Terminal.
 
-**5. Start Porter in the background, now and at every login.**
+**4. Start Porter in the background, now and at every login.**
 
 ```bash
 porter daemon install
@@ -71,7 +69,7 @@ porter daemon install
 
 It prints `installed io.github.manikishin.porter as a launchd agent (…); it starts at login and now`.
 
-**6. Open the panel:** go to http://127.0.0.1:7720 in your browser, or type `porter ui`. You will see:
+**5. Open the panel:** go to http://127.0.0.1:7720 in your browser, or type `porter ui`. You will see:
 
 - a red dot in the header: you have no registry yet. Hover over it and it says "no registry — run `porter adopt <path>`";
 - `0/0`, meaning no registered services yet;
@@ -88,7 +86,7 @@ porter daemon uninstall
 rm ~/.local/bin/porter
 ```
 
-Your registry stays in `~/.porter`. To delete it too: `rm -r ~/.porter`.
+Your registry stays in `~/.porter`. To delete it too: `rm -r ~/.porter`. The installer's two lines stay in `~/.zshrc`, under `# Added by the Porter installer`; they do no harm, and you can delete them.
 
 > **Already use Homebrew?** You can install with it instead of steps 2–4; Homebrew puts `porter` on your PATH by itself:
 >
@@ -97,7 +95,7 @@ Your registry stays in `~/.porter`. To delete it too: `rm -r ~/.porter`.
 > porter daemon install
 > ```
 >
-> Then go on with step 6. Update: `brew upgrade porter`, then `porter daemon install --keep-env`. Uninstall: `porter daemon uninstall`, then `brew uninstall porter`.
+> Then go on with step 5. Update: `brew upgrade porter`, then `porter daemon install --keep-env`. Uninstall: `porter daemon uninstall`, then `brew uninstall porter`.
 
 ### Windows
 
@@ -109,25 +107,23 @@ Your registry stays in `~/.porter`. To delete it too: `rm -r ~/.porter`.
 irm https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.ps1 | iex
 ```
 
-It ends with `installed …\Programs\porter\porter.exe (2.0.0)`. It also says "next: run `porter daemon install`" and that the folder "is not on your PATH". Skip those for now: step 3 handles the PATH, and step 5 is `porter daemon install`.
+It asks `Add Porter to your PATH so you can type porter? [Y/n]`. Press Enter: that means yes, and it adds Porter's folder to your user PATH. The `porter` command works in this window at once. It ends with "Next steps", the same as steps 3 and 4 below.
 
-**3. Make the `porter` command available.**
+> **Answered `n`, or it did not ask?** Run the command from this step again and press Enter at the question. If it still does not ask, this adds the folder without asking:
+>
+> ```powershell
+> & ([scriptblock]::Create((irm https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.ps1))) -Yes
+> ```
 
-```powershell
-[Environment]::SetEnvironmentVariable('Path', "$env:LOCALAPPDATA\Programs\porter;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')
-```
-
-This adds Porter's folder to your user's PATH. It prints nothing.
-
-**4. Close PowerShell and open it again** (step 1). Then check:
+Check it:
 
 ```powershell
 porter --version
 ```
 
-It prints `porter 2.0.0`. If PowerShell says the term `porter` is not recognized, repeat step 3 and reopen PowerShell.
+It prints `porter 2.0.0`.
 
-**5. Start Porter in the background, now and at every logon.**
+**3. Start Porter in the background, now and at every logon.**
 
 ```powershell
 porter daemon install
@@ -135,7 +131,7 @@ porter daemon install
 
 It prints `installed io.github.manikishin.porter as a Task Scheduler task (…); it starts at login and now`.
 
-**6. Open the panel:** go to http://127.0.0.1:7720 in your browser, or type `porter ui`. You will see:
+**4. Open the panel:** go to http://127.0.0.1:7720 in your browser, or type `porter ui`. You will see:
 
 - a red dot in the header: you have no registry yet. Hover over it and it says "no registry — run `porter adopt <path>`";
 - `0/0`, meaning no registered services yet;
@@ -172,17 +168,15 @@ sudo apt install -y curl
 curl -fsSL https://raw.githubusercontent.com/MANikishin/porter/main/packaging/install.sh | sh
 ```
 
-It ends with `installed …/.local/bin/porter (2.0.0)`. It may also say "next: run `porter daemon install`" and that the folder "is not on your PATH". Skip those for now: step 4 handles the PATH, and step 6 is `porter daemon install`.
+It may ask `Add Porter to your PATH so you can type porter? [Y/n]`. Press Enter: that means yes, and it adds Porter's folder to your PATH. It ends with "Next steps", the same as steps 4 to 6 below.
 
-**4. Make the `porter` command available.**
+> **Answered `n`, or it did not ask and step 4 says `porter: command not found`?** Add the folder yourself (for bash, Ubuntu's terminal):
+>
+> ```bash
+> echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+> ```
 
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-```
-
-This adds Porter's folder to your PATH in the terminal's settings file. It prints nothing.
-
-**5. Close the terminal and open it again.** Then check:
+**4. Close the terminal and open it again.** Then check:
 
 ```bash
 porter --version
@@ -190,7 +184,7 @@ porter --version
 
 It prints `porter 2.0.0`.
 
-**6. Start Porter in the background, now and at every login.**
+**5. Start Porter in the background, now and at every login.**
 
 ```bash
 porter daemon install
@@ -198,7 +192,7 @@ porter daemon install
 
 It prints `installed io.github.manikishin.porter as a systemd user unit (…); it starts at login and now`.
 
-**7. Open the panel:** go to http://127.0.0.1:7720 in your browser, or type `porter ui`. You will see:
+**6. Open the panel:** go to http://127.0.0.1:7720 in your browser, or type `porter ui`. You will see:
 
 - a red dot in the header: you have no registry yet. Hover over it and it says "no registry — run `porter adopt <path>`";
 - `0/0`, meaning no registered services yet;
