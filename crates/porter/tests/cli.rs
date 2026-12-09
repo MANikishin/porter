@@ -295,6 +295,87 @@ fn bad_arguments_exit_1() {
     );
 }
 
+/// Every command `porter --help` lists.
+const COMMANDS: &[&str] = &[
+    "check", "list", "book", "add", "release", "history", "adopt", "migrate", "status", "start",
+    "stop", "logs", "ui", "daemon",
+];
+
+#[test]
+fn every_command_prints_help_of_its_own() {
+    let home = empty_home("command-help");
+    let (_, global, _) = run(porter_in(&home).arg("--help"));
+    let mut seen: Vec<String> = Vec::new();
+    for name in COMMANDS {
+        assert!(
+            global.contains(&format!("porter {name} ")),
+            "{name}: {global}"
+        );
+        let (code, out, err) = run(porter_in(&home).args([name, "--help"]));
+        assert_eq!(code, Some(0), "{name}");
+        assert_eq!(err, "", "{name}");
+        assert!(
+            out.starts_with(&format!("porter {name} — ")),
+            "{name}: {out}"
+        );
+        assert!(
+            out.contains(&format!("usage: porter {name}")),
+            "{name}: {out}"
+        );
+        assert!(out.contains("examples:"), "{name}: {out}");
+        assert!(out.contains("exit codes:"), "{name}: {out}");
+        assert!(!seen.contains(&out), "{name}: same help as another command");
+        for form in [vec![*name, "-h"], vec!["help", name]] {
+            let (code, same, _) = run(porter_in(&home).args(&form));
+            assert_eq!((code, &same), (Some(0), &out), "{form:?}");
+        }
+        seen.push(out);
+    }
+    assert!(global.contains("porter <command> --help"), "{global}");
+}
+
+#[test]
+fn help_for_an_unknown_command_exits_1_with_the_usage() {
+    let home = empty_home("help-unknown");
+    for args in [vec!["help", "nope"], vec!["nope", "--help"]] {
+        let (code, out, err) = run(porter_in(&home).args(&args));
+        assert_eq!(code, Some(1), "{args:?}");
+        assert_eq!(out, "", "{args:?}");
+        assert!(
+            err.starts_with("unknown command \"nope\""),
+            "{args:?}: {err}"
+        );
+        assert!(err.contains("usage: porter <command>"), "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn a_mistake_in_a_command_prints_that_commands_help() {
+    let home = empty_home("command-mistake");
+    let (code, _, err) = run(porter_in(&home).args(["book", "shop"]));
+    assert_eq!(code, Some(1));
+    assert!(err.starts_with("missing <activity>\n"), "{err}");
+    assert!(err.contains("usage: porter book <project>"), "{err}");
+    assert!(!err.contains("\ncommands:\n"), "{err}");
+    let (code, _, err) = run(porter_in(&home).arg("migrate"));
+    assert_eq!(code, Some(1));
+    assert!(err.contains("usage: porter migrate <v1-file>"), "{err}");
+}
+
+#[test]
+fn help_after_the_double_dash_belongs_to_the_command() {
+    // No registry: the add is attempted (exit 2), no help is printed.
+    let home = empty_home("help-after-dash");
+    let (code, out, err) = run(porter_in(&home).args([
+        "add", "shop", "stand", "web", "--port", "7602", "--", "npm", "run", "dev", "--help",
+    ]));
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(
+        !out.contains("usage") && !err.contains("usage"),
+        "{out}{err}"
+    );
+}
+
 #[test]
 fn check_reads_a_crlf_registry() {
     let home = empty_home("check-crlf");

@@ -1,14 +1,15 @@
 # 03 Agent
 
-**Updated:** 2026-12-01
+**Updated:** 2026-12-09
 
-What Porter gives coding agents: one skill file that teaches an agent to take ports from the registry and run its stands through the CLI, instead of guessing a port and starting servers by hand.
+What Porter gives coding agents: one skill file that teaches an agent to take ports from the registry and run its stands through the CLI, instead of guessing a port and starting servers by hand, and a help for every command, which agents and people read to learn it.
 
 ## Features
 
 | Feature | Status | Document |
 |---|---|---|
 | The agent skill `skills/porter/SKILL.md` | done | [agent-skill.md](agent-skill.md) |
+| Command help: `porter <command> --help` | done | [command-help.md](command-help.md) |
 
 ## How the block relates to the others
 

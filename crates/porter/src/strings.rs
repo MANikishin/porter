@@ -9,36 +9,321 @@ pub fn version_line(version: &str) -> String {
     format!("{PROGRAM} {version}")
 }
 
-/// `porter --help`, and the tail of every argument error.
+/// `porter --help`, and the tail of an argument error outside any command.
 pub fn usage() -> String {
-    format!(
-        "usage: {PROGRAM} <command>\n\n\
-         commands:\n\
-         \x20 {PROGRAM} check [file] [--json]                 validate the registry (default: the registry in use)\n\
-         \x20 {PROGRAM} list [project] [--json]               projects, services and open activities with their ports\n\
-         \x20 {PROGRAM} book <project> <activity> --ports N [--title T] [--json]\n\
-         \x20                                                 book N free ports for a new activity\n\
-         \x20 {PROGRAM} add <project> <activity> <service-id> --port N [--title T] [--env K=V]... [--health /path]\n\
-         \x20     (--cwd DIR -- <command>... | --container NAME | --compose FILE --service S) [--json]\n\
-         \x20                                                 describe how a booked port is started\n\
-         \x20 {PROGRAM} release <project> <activity> [--json]   move an activity into the archive\n\
-         \x20 {PROGRAM} history (<port> | --project P | --since YYYY-MM-DD) [--json]\n\
-         \x20                                                 search the archive and the notes\n\
-         \x20 {PROGRAM} adopt <path> [--id ID] [--title T] [--skip-port N]... [--json]\n\
-         \x20                                                 register a project with the ports it listens on now\n\
-         \x20 {PROGRAM} migrate <v1-file> [--json]            convert a v1 registry into a new v2 registry\n\
-         \x20 {PROGRAM} status [--json]                       services and their state, from the daemon\n\
-         \x20 {PROGRAM} start <project/service> [--json]      start a service through the daemon\n\
-         \x20 {PROGRAM} stop <project/service> [--json]       stop a service through the daemon\n\
-         \x20 {PROGRAM} logs <project/service> [-n N] [-f] [--json]\n\
-         \x20                                                 a service's log; -f follows it\n\
-         \x20 {PROGRAM} ui                                    open the panel in the browser\n\
-         \x20 {PROGRAM} daemon install [--keep-env] | uninstall\n\
-         \x20                                                 start the daemon at login, or stop doing so;\n\
-         \x20                                                 --keep-env keeps the installed overrides\n\
-         \x20 {PROGRAM} daemon run                            run the daemon and its panel in the foreground\n\
-         \x20 {PROGRAM} --version                             print the version"
-    )
+    help::global()
+}
+
+/// The help of each command (`porter <command> --help`, `porter help
+/// <command>`) and the list `porter --help` builds from them.
+pub mod help {
+    use super::PROGRAM;
+
+    /// One command's help.
+    pub struct Topic {
+        /// The command word, as typed after `porter`.
+        pub name: &'static str,
+        /// One line: what the command is for.
+        pub summary: &'static str,
+        /// Usage lines, each starting with `porter <name>`.
+        pub usage: &'static [&'static str],
+        /// `(argument, what it is)`.
+        pub arguments: &'static [(&'static str, &'static str)],
+        /// `(option, what it does)`.
+        pub options: &'static [(&'static str, &'static str)],
+        /// A paragraph after the options, or "".
+        pub note: &'static str,
+        /// Command lines, each a valid call of this command.
+        pub examples: &'static [&'static str],
+        /// What each exit code means for this command.
+        pub exit: &'static str,
+    }
+
+    const JSON: (&str, &str) = ("--json", "print the result as JSON, for scripts and agents");
+    const KEY: (&str, &str) = (
+        "<project/service>",
+        "the service's key, as porter status or porter list shows it",
+    );
+    const LIVE_EXIT: &str = "0 done, 1 refused, 3 the daemon is not running";
+
+    /// In the order `porter --help` lists them.
+    pub const TOPICS: &[Topic] = &[
+        Topic {
+            name: "check",
+            summary: "validate the registry: its format and its rules",
+            usage: &["porter check [file] [--json]"],
+            arguments: &[(
+                "[file]",
+                "the file to check (default: the registry in use, ~/.porter/registry.yaml or PORTER_REGISTRY)",
+            )],
+            options: &[JSON],
+            note: "Each problem is one line: file:line, error or warning, the rule, the message.",
+            examples: &["porter check", "porter check --json"],
+            exit: "0 valid (warnings allowed), 1 invalid, 2 no file",
+        },
+        Topic {
+            name: "list",
+            summary: "projects, services and open activities with their ports",
+            usage: &["porter list [project] [--json]"],
+            arguments: &[("[project]", "show this project only")],
+            options: &[JSON],
+            note: "Reads the registry only: it works without the daemon. A booked port not yet described with porter add shows as reserved, named port-<n>.",
+            examples: &["porter list", "porter list shop --json"],
+            exit: "0 listed, 1 unknown project or a registry that cannot be read, 2 no registry",
+        },
+        Topic {
+            name: "book",
+            summary: "book free ports for a new activity: a stand, a demo, a test run",
+            usage: &["porter book <project> <activity> --ports N [--title T] [--json]"],
+            arguments: &[
+                ("<project>", "a project id, as porter list shows it"),
+                ("<activity>", "a new id for the activity, such as client-stand"),
+            ],
+            options: &[
+                ("--ports N", "how many ports to book"),
+                ("--title T", "a readable name (default: the activity id)"),
+                JSON,
+            ],
+            note: "Then describe each port with porter add, start it with porter start, and porter release the activity when it is no longer needed.",
+            examples: &[
+                "porter book shop client-stand --ports 2",
+                "porter book shop demo --ports 1 --title \"demo for the client\"",
+            ],
+            exit: "0 booked, 1 refused, 2 no registry",
+        },
+        Topic {
+            name: "add",
+            summary: "describe how a booked port of an activity is started",
+            usage: &[
+                "porter add <project> <activity> <service-id> --port N [options] -- <command>...",
+                "porter add <project> <activity> <service-id> --port N [options] --container NAME",
+                "porter add <project> <activity> <service-id> --port N [options] --compose FILE --service S",
+            ],
+            arguments: &[
+                ("<project>", "a project id, as porter list shows it"),
+                ("<activity>", "an open activity, booked with porter book"),
+                ("<service-id>", "a new id for the service, such as web"),
+            ],
+            options: &[
+                ("--port N", "one of the ports the activity booked"),
+                (
+                    "-- <command>...",
+                    "the command that starts the service; every word after -- is the command's, its own --help and --json too",
+                ),
+                ("--cwd DIR", "the folder the command runs in (only with a command)"),
+                ("--container NAME", "a Docker container, instead of a command"),
+                ("--compose FILE", "a Docker compose file, instead of a command; needs --service"),
+                ("--service S", "the service in that compose file"),
+                ("--title T", "a readable name"),
+                (
+                    "--env K=V",
+                    "an environment variable for the service; repeat for more. Keep secrets in the project's .env: every agent reads the registry",
+                ),
+                ("--health /path", "an HTTP path that answers while the service is healthy"),
+                JSON,
+            ],
+            note: "Give exactly one of a command, --container or --compose.",
+            examples: &[
+                "porter add shop client-stand web --port 7602 --cwd ./web -- npm run dev",
+                "porter add shop client-stand db --port 7603 --container shop-db",
+            ],
+            exit: "0 added, 1 refused, 2 no registry",
+        },
+        Topic {
+            name: "release",
+            summary: "move an activity into the archive and free its ports",
+            usage: &["porter release <project> <activity> [--json]"],
+            arguments: &[
+                ("<project>", "a project id, as porter list shows it"),
+                ("<activity>", "an open activity"),
+            ],
+            options: &[JSON],
+            note: "Stop its services first: release refuses while any of its ports is listening. The archive keeps the commands; porter history finds them.",
+            examples: &["porter release shop client-stand"],
+            exit: "0 released, 1 refused, 2 no registry",
+        },
+        Topic {
+            name: "history",
+            summary: "search the archive and the notes",
+            usage: &["porter history (<port> | --project P | --since YYYY-MM-DD) [--json]"],
+            arguments: &[("<port>", "activities and notes that used this port")],
+            options: &[
+                ("--project P", "everything archived or noted in this project"),
+                ("--since YYYY-MM-DD", "everything released or noted on or after this date"),
+                JSON,
+            ],
+            note: "Give exactly one of <port>, --project or --since.",
+            examples: &["porter history 7602", "porter history --since 2026-11-01"],
+            exit: "0 searched (also when nothing is found), 1 refused, 2 no registry",
+        },
+        Topic {
+            name: "adopt",
+            summary: "register a project with the ports it listens on now",
+            usage: &["porter adopt <path> [--id ID] [--title T] [--skip-port N]... [--json]"],
+            arguments: &[(
+                "<path>",
+                "the project's folder; start the project first, so its ports are found",
+            )],
+            options: &[
+                ("--id ID", "the project id (default: the folder name as a slug: Demo App → demo-app)"),
+                ("--title T", "a readable name (default: the folder name)"),
+                ("--skip-port N", "a port found in the folder that is not to be adopted; repeat for more"),
+                JSON,
+            ],
+            note: "The first adopt creates the registry.",
+            examples: &[
+                "porter adopt ~/code/demo-app",
+                "porter adopt . --id demo --skip-port 7609",
+            ],
+            exit: "0 adopted, 1 refused (never 2: the registry is created)",
+        },
+        Topic {
+            name: "migrate",
+            summary: "convert a v1 registry into a new v2 registry",
+            usage: &["porter migrate <v1-file> [--json]"],
+            arguments: &[("<v1-file>", "the v1 registry file; it is left as it is")],
+            options: &[JSON],
+            note: "Writes the new registry to ~/.porter/registry.yaml (or PORTER_REGISTRY), and only when no file is there yet.",
+            examples: &["porter migrate ~/old/port-registry.yaml"],
+            exit: "0 written, 1 refused (nothing written), 2 the v1 file is not found",
+        },
+        Topic {
+            name: "status",
+            summary: "every service and whether it runs, from the daemon",
+            usage: &["porter status [--json]"],
+            arguments: &[],
+            options: &[(
+                "--json",
+                "print the daemon's snapshot as JSON, the same the panel receives",
+            )],
+            note: "",
+            examples: &["porter status"],
+            exit: "0 shown, 1 a wrong answer from the daemon, 3 the daemon is not running",
+        },
+        Topic {
+            name: "start",
+            summary: "start a service through the daemon",
+            usage: &["porter start <project/service> [--json]"],
+            arguments: &[KEY],
+            options: &[JSON],
+            note: "The daemon holds the process and writes its log: see porter logs.",
+            examples: &["porter start shop/web"],
+            exit: LIVE_EXIT,
+        },
+        Topic {
+            name: "stop",
+            summary: "stop a service through the daemon",
+            usage: &["porter stop <project/service> [--json]"],
+            arguments: &[KEY],
+            options: &[JSON],
+            note: "Answers once the service's port is free.",
+            examples: &["porter stop shop/web"],
+            exit: LIVE_EXIT,
+        },
+        Topic {
+            name: "logs",
+            summary: "a service's log, from the daemon",
+            usage: &["porter logs <project/service> [-n N] [-f] [--json]"],
+            arguments: &[KEY],
+            options: &[
+                ("-n N, --lines N", "the last N lines, 1 to 5000 (default: 200)"),
+                ("-f, --follow", "keep printing new lines until Ctrl+C"),
+                JSON,
+            ],
+            note: "",
+            examples: &["porter logs shop/web -n 50", "porter logs shop/web -f"],
+            exit: LIVE_EXIT,
+        },
+        Topic {
+            name: "ui",
+            summary: "open the panel in the browser",
+            usage: &["porter ui"],
+            arguments: &[],
+            options: &[],
+            note: "",
+            examples: &["porter ui"],
+            exit: "0 opened, 1 refused or no browser could be opened, 3 the daemon is not running",
+        },
+        Topic {
+            name: "daemon",
+            summary: "run the daemon, or start it at login",
+            usage: &[
+                "porter daemon install [--keep-env]",
+                "porter daemon uninstall",
+                "porter daemon run",
+            ],
+            arguments: &[
+                ("install", "start the daemon at login, and now"),
+                ("uninstall", "stop the daemon and stop starting it at login; services it started keep running"),
+                ("run", "run the daemon and its panel in this terminal"),
+            ],
+            options: &[(
+                "--keep-env",
+                "with install: PORTER_HOME, PORTER_REGISTRY and PORTER_PORT this shell leaves unset keep the installed values",
+            )],
+            note: "",
+            examples: &["porter daemon install", "porter daemon uninstall"],
+            exit: "0 done, 1 refused, 4 (run) the daemon's port is held by another process",
+        },
+    ];
+
+    /// The topic of `name`, if it is a command.
+    pub fn topic(name: &str) -> Option<&'static Topic> {
+        TOPICS.iter().find(|t| t.name == name)
+    }
+
+    /// `porter --help`: every command on one line.
+    pub fn global() -> String {
+        let width = TOPICS.iter().map(|t| t.name.len()).max().unwrap_or(0);
+        let mut text = format!(
+            "{PROGRAM} — ports and dev services on this computer\n\n\
+             usage: {PROGRAM} <command> [arguments] [options]\n\n\
+             commands:\n"
+        );
+        for t in TOPICS {
+            text.push_str(&format!("  {PROGRAM} {:<width$}  {}\n", t.name, t.summary));
+        }
+        text.push_str(&format!(
+            "\n{PROGRAM} <command> --help (or {PROGRAM} help <command>) explains one command, with examples.\n\
+             {PROGRAM} --version prints the version.\n\n\
+             exit codes: 0 done, 1 refused or a mistake in the arguments, 2 no registry,\n\
+             \x20 3 the daemon is not running, 4 the daemon's port is held by another process"
+        ));
+        text
+    }
+
+    /// `porter <name> --help`, or `None` for a word that is not a command.
+    pub fn command(name: &str) -> Option<String> {
+        let t = topic(name)?;
+        let mut text = format!("{PROGRAM} {} — {}\n\n", t.name, t.summary);
+        for (i, line) in t.usage.iter().enumerate() {
+            let head = if i == 0 { "usage:" } else { "      " };
+            text.push_str(&format!("{head} {line}\n"));
+        }
+        let rows = t.arguments.iter().chain(t.options);
+        let width = rows.clone().map(|(name, _)| name.len()).max().unwrap_or(0);
+        for (title, list) in [("arguments", t.arguments), ("options", t.options)] {
+            if list.is_empty() {
+                continue;
+            }
+            text.push_str(&format!("\n{title}:\n"));
+            for (name, what) in list {
+                text.push_str(&format!("  {name:<width$}  {what}\n"));
+            }
+        }
+        if !t.note.is_empty() {
+            text.push_str(&format!("\n{}\n", t.note));
+        }
+        text.push_str("\nexamples:\n");
+        for example in t.examples {
+            text.push_str(&format!("  {example}\n"));
+        }
+        text.push_str(&format!(
+            "\nexit codes: {}\n\nall commands: {PROGRAM} --help",
+            t.exit
+        ));
+        Some(text)
+    }
 }
 
 /// `PathsError::NoHome`.
@@ -235,8 +520,10 @@ pub mod cli {
     pub fn cannot_read(path: impl Display, error: impl Display) -> String {
         format!("cannot read {path}: {error}")
     }
-    pub fn bad_arguments(detail: impl Display) -> String {
-        format!("{detail}\n\n{}", super::usage())
+    /// An argument error: the message, then `help` (the command's own help,
+    /// or the usage of every command).
+    pub fn bad_arguments(detail: impl Display, help: &str) -> String {
+        format!("{detail}\n\n{help}")
     }
     pub fn unknown_short(c: char) -> String {
         format!("unknown option -{c}")

@@ -7,7 +7,7 @@ description: Use before starting any local server — dev server, API, preview, 
 
 Porter keeps one registry of every port on this machine: projects own blocks of ports, permanent **services** run in them, and temporary work gets an **activity** — a named group of services with booked ports that is released when the work is done. A daemon starts and stops the services and keeps their logs.
 
-Everything below goes through the `porter` CLI. Add `--json` to any command that prints data when you need to read the answer.
+Everything below goes through the `porter` CLI. Add `--json` to any command that prints data when you need to read the answer. Any command explains itself with `--help`, as in `porter book --help`: its options and examples.
 
 ## 1. Before starting any server
 

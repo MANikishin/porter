@@ -192,7 +192,7 @@ The daemon port is `PORTER_PORT` or 7720; an empty `PORTER_PORT` counts as unset
 
 ## Exit codes
 
-`ExitCode` in `crates/porter/src/lib.rs` (spec §6):
+`ExitCode` in `crates/porter/src/lib.rs` (spec §6). `porter --help` lists all of them; each command's help (`crates/porter/src/strings.rs`, module `help`) names the ones that command returns:
 
 | Code | Variant | Meaning |
 |---|---|---|

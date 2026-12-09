@@ -888,7 +888,8 @@ pub fn migrate(
     use crate::strings::migrate as mig;
 
     let Some(file) = file else {
-        let _ = writeln!(err, "{}\n\n{}", mig::NEEDS_FILE, crate::strings::usage());
+        let help = crate::strings::help::command("migrate").unwrap_or_default();
+        let _ = writeln!(err, "{}", msg::bad_arguments(mig::NEEDS_FILE, &help));
         return ExitCode::User;
     };
     let text = match std::fs::read_to_string(&file) {

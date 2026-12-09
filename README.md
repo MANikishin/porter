@@ -306,7 +306,7 @@ For other agents, the end of [SKILL.md](skills/porter/SKILL.md) says where the f
 | `porter logs my-app/web -n 50` | The last 50 lines of its log; `-f` keeps following |
 | `porter list` | Projects and their ports |
 | `porter check` | Checks the registry for mistakes |
-| `porter --help` | All commands |
+| `porter --help` | All commands; `porter <command> --help` explains one, with examples |
 
 Every command takes `--json` for scripts and agents.
 
