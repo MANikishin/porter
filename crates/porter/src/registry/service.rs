@@ -20,8 +20,9 @@ pub struct Request {
     pub replace: bool,
     /// The description; its `port` and `id` are set here.
     pub service: Service,
-    /// The service has a log: the daemon started it under this id.
-    pub has_log: bool,
+    /// Ids among `id` and `new_id` that have a log in the project: the
+    /// daemon started a service under them (now, or an earlier one).
+    pub logged: Vec<String>,
 }
 
 /// What the call did.
@@ -67,6 +68,16 @@ pub enum ServiceError {
     RenameHasLog,
     /// The id is a service or an open activity of the project already.
     IdTaken(String),
+    /// A new id (a new service, or `--id`) that has a log: an earlier
+    /// service had it, and the new one would inherit its log.
+    IdHasLog(String),
+    /// A new service's port is booked by another entry (its key, and the
+    /// activity when it is one's).
+    PortBooked {
+        port: u16,
+        holder: String,
+        activity: Option<String>,
+    },
     Edit(EditError),
 }
 
@@ -83,6 +94,26 @@ fn taken(p: &Project, id: &str) -> bool {
         || p.activities
             .iter()
             .any(|a| a.id == id || a.services.iter().any(|s| s.id == id))
+}
+
+/// Who books `port` already: any project's service or open activity's
+/// service. Named here, because the registry's rule would name whichever
+/// entry comes first in the file, possibly the new one.
+fn booked(projects: &[Project], port: u16) -> Option<ServiceError> {
+    projects.iter().find_map(|p| {
+        let own = p.services.iter().map(|s| (s, None));
+        let open = p
+            .activities
+            .iter()
+            .flat_map(|a| a.services.iter().map(move |s| (s, Some(a.id.clone()))));
+        own.chain(open)
+            .find(|(s, _)| s.port == port)
+            .map(|(s, activity)| ServiceError::PortBooked {
+                port,
+                holder: ServiceKey::new(&p.id, &s.id).0,
+                activity,
+            })
+    })
 }
 
 /// Writes the service into `doc`. On an error `doc` is unchanged.
@@ -112,7 +143,14 @@ pub fn describe(doc: &mut RegistryDoc, req: Request) -> Result<Done, ServiceErro
         if taken(p, &req.id) {
             return Err(ServiceError::IdTaken(req.id));
         }
-        service.port = req.port.ok_or(ServiceError::NeedsPort)?;
+        let port = req.port.ok_or(ServiceError::NeedsPort)?;
+        if req.logged.contains(&req.id) {
+            return Err(ServiceError::IdHasLog(req.id));
+        }
+        if let Some(err) = booked(&reg.projects, port) {
+            return Err(err);
+        }
+        service.port = port;
         service.id = req.id;
         doc.add_service_to_project(&req.project, service.clone())?;
         return Ok(Done {
@@ -134,11 +172,14 @@ pub fn describe(doc: &mut RegistryDoc, req: Request) -> Result<Done, ServiceErro
         if !reserved {
             return Err(ServiceError::RenameDescribed);
         }
-        if req.has_log {
+        if req.logged.contains(&req.id) {
             return Err(ServiceError::RenameHasLog);
         }
         if taken(p, &new_id) {
             return Err(ServiceError::IdTaken(new_id));
+        }
+        if req.logged.contains(&new_id) {
+            return Err(ServiceError::IdHasLog(new_id));
         }
         service.id = new_id;
         renamed_from = Some(req.id.clone());
@@ -149,7 +190,9 @@ pub fn describe(doc: &mut RegistryDoc, req: Request) -> Result<Done, ServiceErro
     if service.title.is_none() {
         service.title = current.title.clone();
     }
-    service.outside_block = current.outside_block.clone();
+    if service.outside_block.is_none() {
+        service.outside_block = current.outside_block.clone();
+    }
     doc.replace_service(&ServiceKey::new(&req.project, &req.id), service.clone())?;
     Ok(Done {
         outcome: if reserved {
@@ -215,7 +258,7 @@ projects:
             new_id: None,
             replace: false,
             service: process(&["pnpm", "dev"]),
-            has_log: false,
+            logged: Vec::new(),
         }
     }
 
@@ -336,6 +379,104 @@ projects:
     }
 
     #[test]
+    fn an_anchor_other_entries_use_is_refused_by_service_and_add() {
+        // `node` defines &t, `web` uses it: replacing `node` would break `web`.
+        let text = TEXT
+            .replace(
+                "{ port: 7601, id: node, kind: reserved }",
+                "{ port: 7601, id: node, title: &t Node, kind: reserved }",
+            )
+            .replace("id: web, title: Web,", "id: web, title: *t,")
+            .replace(
+                "{ port: 7603, id: port-7603, kind: reserved }",
+                "{ port: 7603, id: port-7603, title: &p Placeholder, kind: reserved }",
+            )
+            .replace("id: stand-web, kind:", "id: stand-web, title: *p, kind:");
+        let mut d = RegistryDoc::parse(&text).unwrap();
+        let want = EditError::Unsupported(crate::strings::registry::anchor_used_elsewhere("t"));
+        assert_eq!(describe(&mut d, req("node")), Err(ServiceError::Edit(want)));
+        let mut add = process(&["npm", "start"]);
+        add.port = 7603;
+        add.id = "stand-api".into();
+        assert_eq!(
+            crate::registry::book::add_service(&mut d, "shop", "stand", add, false),
+            Err(crate::registry::book::AddError::Edit(
+                EditError::Unsupported(crate::strings::registry::anchor_used_elsewhere("p"))
+            ))
+        );
+        assert_eq!(d.text(), text);
+        // An anchor used only inside the entry itself is fine.
+        let own = TEXT.replace(
+            "{ port: 7601, id: node, kind: reserved }",
+            "{ port: 7601, id: node, title: &n Node, kind: reserved }",
+        );
+        let mut d = RegistryDoc::parse(&own).unwrap();
+        assert!(describe(&mut d, req("node")).is_ok());
+    }
+
+    #[test]
+    fn a_new_id_with_an_old_log_is_refused_by_service_and_add() {
+        let mut d = doc();
+        // A new service under an id an earlier service had.
+        let r = Request {
+            port: Some(7605),
+            logged: vec!["api".into()],
+            ..req("api")
+        };
+        assert_eq!(
+            describe(&mut d, r),
+            Err(ServiceError::IdHasLog("api".into()))
+        );
+        // A rename to it.
+        let r = Request {
+            new_id: Some("api".into()),
+            logged: vec!["api".into()],
+            ..req("node")
+        };
+        assert_eq!(
+            describe(&mut d, r),
+            Err(ServiceError::IdHasLog("api".into()))
+        );
+        let mut add = process(&["npm", "start"]);
+        add.port = 7603;
+        add.id = "api".into();
+        assert_eq!(
+            crate::registry::book::add_service(&mut d, "shop", "stand", add, true),
+            Err(crate::registry::book::AddError::IdHasLog("api".into()))
+        );
+        assert_eq!(d.text(), TEXT);
+    }
+
+    #[test]
+    fn a_new_service_on_a_booked_port_names_the_real_holder() {
+        let two = format!(
+            "{TEXT}  - id: other\n    title: Other\n    blocks: [7610]\n    services:\n      - {{ port: 7611, id: api, kind: reserved }}\n"
+        );
+        for (port, holder, activity) in [
+            (7603, "shop/port-7603", Some("stand")),
+            (7604, "shop/stand-web", Some("stand")),
+            (7602, "shop/web", None),
+            (7611, "other/api", None),
+        ] {
+            let mut d = RegistryDoc::parse(&two).unwrap();
+            let r = Request {
+                port: Some(port),
+                ..req("fresh")
+            };
+            assert_eq!(
+                describe(&mut d, r),
+                Err(ServiceError::PortBooked {
+                    port,
+                    holder: holder.into(),
+                    activity: activity.map(String::from),
+                }),
+                "{port}"
+            );
+            assert_eq!(d.text(), two);
+        }
+    }
+
+    #[test]
     fn id_renames_only_a_reserved_service_without_a_log() {
         let rename = |id: &str, new: &str| Request {
             new_id: Some(new.into()),
@@ -358,7 +499,7 @@ projects:
             ),
             (
                 Request {
-                    has_log: true,
+                    logged: vec!["node".into()],
                     ..rename("node", "app")
                 },
                 ServiceError::RenameHasLog,

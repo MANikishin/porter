@@ -120,6 +120,10 @@ pub mod help {
                     "an environment variable for the service; repeat for more. Keep secrets in the project's .env: every agent reads the registry",
                 ),
                 ("--health /path", "an HTTP path that answers while the service is healthy"),
+                (
+                    "--outside-block REASON",
+                    "why the port is outside the project's blocks; the registry requires it for such a port",
+                ),
                 JSON,
             ],
             note: "Give exactly one of a command, --container or --compose. A project's own services are described with porter service.",
@@ -162,9 +166,13 @@ pub mod help {
                     "an environment variable for the service; repeat for more. Keep secrets in the project's .env: every agent reads the registry",
                 ),
                 ("--health /path", "an HTTP path that answers while the service is healthy"),
+                (
+                    "--outside-block REASON",
+                    "why the port is outside the project's blocks; the registry requires it for such a port",
+                ),
                 JSON,
             ],
-            note: "For the ports porter adopt reserved: it turns a reserved service into one the panel and porter start can start. Give exactly one of a command, --container or --compose; --replace writes the whole description again, so repeat every --env to keep. An activity's services are described with porter add.",
+            note: "For the ports porter adopt reserved: it turns a reserved service into one the panel and porter start can start. Give exactly one of a command, --container or --compose. --replace writes the whole description again: repeat every --env, --health and --cwd you want to keep (the title and --outside-block stay unless given). An activity's services are described with porter add.",
             examples: &[
                 "porter service demo-app/node --id web --cwd ./web -- npm run dev",
                 "porter service demo-app/db --port 7603 --container demo-db",
@@ -449,6 +457,9 @@ pub mod registry {
         "Porter's port registry. Edit it by hand or with porter; `porter check` validates it.";
     pub const AVOID_PORTER: &str = "Porter itself";
     pub const AVOID_AIRPLAY: &str = "macOS ControlCenter (AirPlay)";
+    pub fn anchor_used_elsewhere(name: &str) -> String {
+        format!("the entry defines the anchor &{name}, which other entries use (*{name}); replacing it would break them. Write their values out instead of *{name}")
+    }
     pub const EDIT_THROUGH_ALIAS: &str =
         "the value is shared through a YAML alias (*name), so changing it would change other entries too";
     pub const EDIT_NOT_INTENDED: &str =
@@ -521,7 +532,7 @@ pub mod registry {
         format!("port {port} is already booked by {owner}")
     }
     pub fn port_outside_block(port: u16, project: &str) -> String {
-        format!("port {port} is outside the blocks of {project}: add outside_block with the reason")
+        format!("port {port} is outside the blocks of {project}: give the reason in outside_block (--outside-block REASON with porter add or porter service)")
     }
     pub fn port_in_foreign_block(port: u16, range: &str, project: &str) -> String {
         format!("port {port} is inside block {range} of project {project}: that is someone else's booking")
@@ -728,6 +739,18 @@ pub mod cli {
             Some(cmd) => format!("  porter service {key} -- <command>    (listening now: {cmd})"),
             None => format!("  porter service {key} -- <command>"),
         }
+    }
+    pub fn id_has_log(key: &str, log: impl Display) -> String {
+        format!("{key} has a log from an earlier service with this id ({log}); the new one would take it over. Pick another id, or delete that log first")
+    }
+    pub fn port_booked_by(port: u16, holder: &str, activity: Option<&str>) -> String {
+        match activity {
+            Some(activity) => format!("port {port} is already booked by {holder} (activity {activity}); pick a free port of the project's blocks"),
+            None => format!("port {port} is already booked by {holder}; pick a free port of the project's blocks"),
+        }
+    }
+    pub fn not_an_id(value: &str) -> String {
+        format!("{value:?} is not an id: lowercase letters, digits and dashes, starting with a letter or a digit")
     }
     pub fn add_takes_an_activity(key: &str) -> String {
         format!("add takes <project> <activity> <service-id>, for an activity's booked port; for a project's own service use porter service {key}")

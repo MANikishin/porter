@@ -74,3 +74,4 @@ Help goes to stdout and exits 0. `--json` does not change it: help is always tex
 | 2026-12-09 | Created: per-command help (POR-48) |
 | 2026-12-09 | POR-48 review: the option test checks each command's own rows (rule 8), `-fh` and `porter help help` (rule 9); the help of `check` and `migrate` names Porter's home, of `logs -f` the exit when the daemon stops |
 | 2026-12-09 | POR-47: the help of `service` (15 commands); every option test covers `--replace` and `service`'s `--id` |
+| 2026-12-09 | POR-47 review: `--outside-block` rows in the help of `add` and `service`, held by rule 8; the `--replace` note names `--env`, `--health` and `--cwd` |

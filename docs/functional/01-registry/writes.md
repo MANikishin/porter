@@ -49,6 +49,7 @@ There is nothing to run: `porter book`, `add`, `release` and `adopt` and the pan
 | 16a | A new registry (`create()`) never replaces a file, also one made without the lock after the last check: the publish is a hard link. This holds for `porter adopt`'s first registry as well as `porter migrate`'s | `create_never_overwrites_and_leaves_no_temp`, `create_never_replaces_a_file_made_after_the_check`, unit test `an_existing_target_is_never_taken_for_missing_hard_links` |
 | 16b | A home folder that cannot hold `registry.lock` is reported with the lock file's path | `an_unusable_lock_folder_names_the_lock_file` |
 | 17 | A new project is written with its `notes` in the standard form, block or flow like its neighbours, one `{ date, note }` per entry; a multi-line note and one with U+2028 are quoted and read back unchanged | `crates/porter/tests/writer.rs` `add_project_with_notes_in_block_form`, `add_project_with_notes_in_flow_form` |
+| 18 | Replacing a service whose entry defines an anchor that other entries use is refused (`replace_service()`), naming the anchor; the text stays as it was (POR-47 review) | `crates/porter/src/registry/service.rs`, `an_anchor_other_entries_use_is_refused_by_service_and_add` |
 
 ## 4. Messages and what to do about them
 
@@ -112,3 +113,4 @@ There is nothing to run: `porter book`, `add`, `release` and `adopt` and the pan
 | 2026-12-09 | Checked at POR-48: `strings.rs` gained module `help` and `cli/local.rs` changed only `migrate()`'s missing-file message; section 5 names module `help` as the usage's place; the writer is unchanged |
 | 2026-12-09 | Checked at the POR-48 review: `strings.rs` changed only three help lines (`check`, `migrate`, `logs`); the writer is unchanged |
 | 2026-12-09 | Checked at POR-47: `porter service` ([service.md](service.md)) added `service()` to `cli/local.rs`, its parsing (sharing `service_spec()` with `add`) to `cli/mod.rs`, its messages and help to `strings.rs`, `add_service_to_project()` to `registry/doc.rs`; section 5 names `add_service_to_project()` and six registry commands; the writer itself is unchanged |
+| 2026-12-09 | POR-47 review: rule 18, the anchor check of `replace_service()` |

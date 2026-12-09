@@ -187,6 +187,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "since",
     "id",
     "skip-port",
+    "outside-block",
 ];
 
 /// Turns the arguments (without the program name) into a command, or into the
@@ -317,13 +318,21 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, S
                 return Err(msg::not_a_service_key(&key));
             };
             let (project, id) = (project.to_string(), id.to_string());
+            // A bad `--id` is named before anything else is checked.
+            let new_id = parts.one("id")?;
+            if let Some(new_id) = new_id
+                .as_deref()
+                .filter(|n| !crate::registry::adopt::is_id(n))
+            {
+                return Err(msg::not_an_id(new_id));
+            }
             let port = parts.one("port")?;
             let service = service_spec(&mut parts, id.clone(), port)?;
             Command::Service {
                 project,
                 port: (service.port != 0).then_some(service.port),
                 id,
-                new_id: parts.one("id")?,
+                new_id,
                 replace: std::mem::take(&mut parts.replace),
                 service,
                 json,
@@ -517,6 +526,7 @@ fn service_spec(parts: &mut Parts, id: String, port: Option<String>) -> Result<S
         None => 0,
     };
     let title = parts.one("title")?;
+    let outside_block = parts.one("outside-block")?;
     let cwd = parts.one("cwd")?;
     let health = parts.one("health")?.map(|http| Health { http });
     let mut env = BTreeMap::new();
@@ -554,7 +564,7 @@ fn service_spec(parts: &mut Parts, id: String, port: Option<String>) -> Result<S
         kind,
         env,
         health,
-        outside_block: None,
+        outside_block,
     })
 }
 
@@ -669,7 +679,7 @@ pub fn run(
                 new_id,
                 replace,
                 service,
-                has_log: false,
+                logged: Vec::new(),
             },
             json,
             out,
@@ -1227,6 +1237,29 @@ mod tests {
             parse_args(args(&["service", "shop/web"])),
             Err(msg::NEEDS_TARGET.into())
         );
+        // A bad `--id` is named first, before the missing target.
+        for bad in ["", "Web", "-web", "a b"] {
+            assert_eq!(
+                parse_args(args(&["service", "shop/web", "--id", bad])),
+                Err(msg::not_an_id(bad)),
+                "{bad:?}"
+            );
+        }
+        let Ok(Command::Add { service, .. }) = parse_args(args(&[
+            "add",
+            "shop",
+            "stand",
+            "w",
+            "--port",
+            "7601",
+            "--outside-block",
+            "why",
+            "--",
+            "x",
+        ])) else {
+            panic!()
+        };
+        assert_eq!(service.outside_block.as_deref(), Some("why"));
         assert_eq!(
             parse_args(args(&["service", "shop/web", "--port", "0", "--", "x"])),
             Err(msg::not_a_port("0"))

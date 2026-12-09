@@ -286,7 +286,10 @@ fn helper_listen() {
     drop(listener);
 }
 
-fn listen_in(folder: &Path, port: u16) -> Child {
+/// `extra` goes after libtest's `--`, where it reads as more test-name
+/// filters: with `--exact` only `helper_listen` still runs, and the words
+/// stay in the helper's command line, where adopt reads them.
+fn listen_in_with(folder: &Path, port: u16, extra: &[&str]) -> Child {
     let child = Command::new(std::env::current_exe().unwrap())
         .args([
             "helper_listen",
@@ -294,7 +297,9 @@ fn listen_in(folder: &Path, port: u16) -> Child {
             "--ignored",
             "--nocapture",
             "--test-threads=1",
+            "--",
         ])
+        .args(extra)
         .env(HELPER_PORT, port.to_string())
         .current_dir(folder)
         .spawn()
@@ -316,7 +321,7 @@ fn adopt_finds_what_listens_in_the_folder_and_creates_the_registry() {
     let home = home("adopt-live");
     let folder = home.join("demo api");
     std::fs::create_dir_all(&folder).unwrap();
-    let mut child = listen_in(&folder, 7725);
+    let mut child = listen_in_with(&folder, 7725, &["--token", "abc", "postgres://u:p@h/db"]);
     let result = std::panic::catch_unwind(|| {
         let v = json(&home, &["adopt", folder.to_str().unwrap()]);
         assert_eq!(v["created_registry"], true);
@@ -345,6 +350,10 @@ fn adopt_finds_what_listens_in_the_folder_and_creates_the_registry() {
             .map(|a| a.as_str().unwrap())
             .collect();
         assert!(cmd.contains(&"helper_listen"), "{cmd:?}");
+        // Secrets are masked before they are printed (POR-47 review).
+        let line = cmd.join(" ");
+        assert!(line.contains("--token *** postgres://***@h/db"), "{line}");
+        assert!(!line.contains("abc") && !line.contains("u:p"), "{line}");
         assert!(!text.contains("helper_listen"), "never written: {text}");
         // Adopting the same folder again is refused.
         let (code, _, err) = porter(&home, &["adopt", folder.to_str().unwrap()]);
@@ -624,4 +633,73 @@ fn service_without_a_registry_exits_2() {
     let (code, _, err) = porter(&home, &["service", "shop/api", "--", "x"]);
     assert_eq!(code, Some(2));
     assert!(err.contains(HINT), "{err}");
+}
+
+#[test]
+fn service_names_the_real_holder_of_a_port_and_refuses_old_logs() {
+    let _live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let home = with_registry("service-holder");
+    porter(&home, &["book", "shop", "stand", "--ports", "1"]);
+    let list = json(&home, &["list", "shop"]);
+    let port = list["projects"][0]["activities"][0]["services"][0]["port"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let before = registry(&home);
+    let (code, _, err) = porter(&home, &["service", "shop/x", "--port", &port, "--", "x"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        err,
+        format!("port {port} is already booked by shop/port-{port} (activity stand); pick a free port of the project's blocks\n")
+    );
+    // An id with a log from an earlier service: refused by add and service.
+    std::fs::create_dir_all(home.join("logs/shop")).unwrap();
+    std::fs::write(home.join("logs/shop/old.log"), "").unwrap();
+    let (code, _, err) = porter(
+        &home,
+        &["add", "shop", "stand", "old", "--port", &port, "--", "x"],
+    );
+    assert_eq!(code, Some(1));
+    assert!(
+        err.starts_with("shop/old has a log from an earlier service with this id"),
+        "{err}"
+    );
+    let (code, _, err) = porter(&home, &["service", "shop/old", "--port", "7729", "--", "x"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        err.starts_with("shop/old has a log from an earlier service with this id"),
+        "{err}"
+    );
+    assert_eq!(registry(&home), before, "nothing written");
+}
+
+#[test]
+fn service_and_add_take_outside_block() {
+    let home = with_registry("service-outside");
+    let (code, _, err) = porter(&home, &["service", "shop/far", "--port", "7735", "--", "x"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("--outside-block REASON"), "{err}");
+    let (code, _, err) = porter(
+        &home,
+        &[
+            "service",
+            "shop/far",
+            "--port",
+            "7735",
+            "--outside-block",
+            "a legacy tool",
+            "--",
+            "x",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        registry(&home).contains("outside_block: a legacy tool"),
+        "{}",
+        registry(&home)
+    );
+    // `--replace` keeps the reason unless a new one is given.
+    let (code, _, err) = porter(&home, &["service", "shop/far", "--replace", "--", "y"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(registry(&home).contains("outside_block: a legacy tool"));
 }

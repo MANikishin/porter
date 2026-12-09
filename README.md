@@ -276,7 +276,7 @@ A *block* is the range of 10 ports the project now owns, here 7600–7609. If no
 porter service my-app/node --id web -- npm run dev
 ```
 
-Replace `npm run dev` with your own command. `--id web` renames `node` (the name of the process Porter saw) to a name you will recognise. Porter answers `my-app/web on port 7601 now starts with npm run dev`. A server that was not running: add it with a free port of your block, `porter service my-app/api --port 7602 -- npm run api`. To change a command later, add `--replace`.
+Replace `npm run dev` with your own command. The server itself must listen on that port: if it does not take the port from its own settings, pass it, for example `-- npm run dev -- --port 7601`. `--id web` renames `node` (the name of the process Porter saw) to a name you will recognise. Porter answers `my-app/web on port 7601 now starts with npm run dev`. A server that was not running: add it with a free port of your block, `porter service my-app/api --port 7602 -- npm run api`. To change a command later, add `--replace`.
 
 **4. Check the registry:**
 

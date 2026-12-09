@@ -136,6 +136,46 @@ fn trim_end_blank(text: &str, start: usize, end: usize) -> usize {
             .len()
 }
 
+/// The first anchor defined inside `range` (`&name`) that an alias outside
+/// it uses (`*name`): replacing the range would leave that alias dangling.
+fn anchor_used_outside(text: &str, range: std::ops::Range<usize>) -> Option<String> {
+    // Byte offsets of the aliases, from the parser (characters → bytes).
+    let bytes: Vec<usize> = text
+        .char_indices()
+        .map(|(b, _)| b)
+        .chain([text.len()])
+        .collect();
+    let aliases: Vec<String> = Parser::new_from_str(text)
+        .filter_map(|e| match e {
+            Ok((Event::Alias(_), span)) => {
+                let at = bytes[span.start.index().min(bytes.len() - 1)];
+                (!range.contains(&at)).then(|| alias_name(&text[at..]))
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let inside = &text[range];
+    aliases.into_iter().find(|name| {
+        let anchor = format!("&{name}");
+        inside.match_indices(&anchor).any(|(i, _)| {
+            let before = inside[..i].chars().next_back();
+            let after = inside[i + anchor.len()..].chars().next();
+            before.is_none_or(|c| c.is_whitespace() || "[{,:-".contains(c))
+                && after.is_none_or(|c| c.is_whitespace() || ",]}".contains(c))
+        })
+    })
+}
+
+/// `name` of an alias token `*name` at the start of `text`.
+fn alias_name(text: &str) -> Option<String> {
+    let rest = text.strip_prefix('*')?;
+    let end = rest
+        .find(|c: char| c.is_whitespace() || ",[]{}".contains(c))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| rest[..end].to_string())
+}
+
 /// Whether the text uses YAML aliases (`*name`).
 fn has_aliases(text: &str) -> bool {
     Parser::new_from_str(text).any(|e| matches!(e, Ok((Event::Alias(_), _))))
@@ -882,6 +922,11 @@ impl RegistryDoc {
             |doc| {
                 let tree = doc.tree()?;
                 let (node, _) = doc.service(&tree, key)?;
+                // The anchor of the entry itself may sit before its span.
+                let whole = line_start(&doc.text, node.start).min(node.start)..node.end;
+                if let Some(name) = anchor_used_outside(&doc.text, whole) {
+                    return Err(EditError::Unsupported(msg::anchor_used_elsewhere(&name)));
+                }
                 let range = skip_properties(&doc.text, node.start)..node.end;
                 drop(tree);
                 doc.text.replace_range(range, &service_flow(&service));

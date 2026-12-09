@@ -46,7 +46,8 @@ porter service <project>/<service> --id <new-id> --cwd <cwd> -- npm run dev
 - `--id` gives the service a name people recognise (`adopt` names it after the process: `node`, `node-7601`). It works only while Porter has never started the service.
 - A container: `--container <container>`; a Compose service: `--compose <file> --service <compose-service>`.
 - A server that was not running during `adopt`: `porter service <project>/<service> --port <port> -- npm run dev`, with a free port of the project's block (`porter list <project> --json` shows the blocks).
-- To change a command later add `--replace`. It writes the whole description again, so repeat every `--env`.
+- To change a command later add `--replace`. It writes the whole description again, so repeat every `--env`, `--health` and `--cwd` you want to keep.
+- A port outside the project's blocks needs a reason: `--outside-block "<title>"` (also on `porter add`).
 - Pass the port to the tool itself when it does not pick it up from its config (its own `--port` flag, or `PORT=` through `--env`).
 
 ## 2. Describe the stand, then start and stop it
@@ -108,7 +109,7 @@ porter history --since <date> --json
 
 ## 5. Never
 
-- **Never hand-edit the registry when the CLI can do it.** Hand edits bypass the write lock and the checks. `porter book`, `porter add`, `porter service`, `porter release` and `porter adopt` change only the lines they touch and keep the user's comments. Reading the file is fine.
+- **Never hand-edit the registry when the CLI can do it.** Hand edits bypass the write lock and the checks. `porter book`, `porter add`, `porter service`, `porter release` and `porter adopt` change only the lines they touch and keep the user's comments (a comment inside an entry that `porter add` or `porter service` replaces goes with that entry). Reading the file is fine.
 - **Never put a secret in `--env`.** Every agent and the panel read the registry. Secrets stay in the project's `.env`, which the tool reads itself.
 - Never stop a process or container that you did not start without asking the user. `porter stop` is for services of your own activities, and of the project when the user asked for it. On a `docker` service, `porter stop` stops the matching container whoever started it, so check `porter status` first and ask when it was not you.
 - Never move or delete archived activities or `notes`: they are the history.

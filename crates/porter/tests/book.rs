@@ -396,7 +396,7 @@ fn web(port: u16) -> Service {
 #[test]
 fn add_replaces_the_placeholder_in_place() {
     let mut d = booked();
-    add_service(&mut d, "shop", "stand", web(41002)).unwrap();
+    add_service(&mut d, "shop", "stand", web(41002), false).unwrap();
     let reg = d.registry().unwrap();
     let services = &reg.projects[0].activities[0].services;
     assert_eq!(services[0], web(41002), "same position as the placeholder");
@@ -410,7 +410,7 @@ fn add_rejects_port_outside_activity() {
     let mut d = booked();
     let before = d.text();
     assert_eq!(
-        add_service(&mut d, "shop", "stand", web(41004)),
+        add_service(&mut d, "shop", "stand", web(41004), false),
         Err(AddError::PortOutsideActivity {
             port: 41004,
             ports: vec![41002, 41003]
@@ -418,21 +418,21 @@ fn add_rejects_port_outside_activity() {
     );
     // A port of the project, but not of this activity.
     assert!(matches!(
-        add_service(&mut d, "shop", "stand", web(41000)),
+        add_service(&mut d, "shop", "stand", web(41000), false),
         Err(AddError::PortOutsideActivity { .. })
     ));
-    add_service(&mut d, "shop", "stand", web(41002)).unwrap();
+    add_service(&mut d, "shop", "stand", web(41002), false).unwrap();
     let mut second = web(41002);
     second.id = "again".into();
     assert_eq!(
-        add_service(&mut d, "shop", "stand", second),
+        add_service(&mut d, "shop", "stand", second, false),
         Err(AddError::PortInUse {
             port: 41002,
             service: "stand-web".into()
         })
     );
     assert_eq!(
-        add_service(&mut d, "shop", "nope", web(41002)),
+        add_service(&mut d, "shop", "nope", web(41002), false),
         Err(AddError::NoActivity {
             project: "shop".into(),
             activity: "nope".into()
@@ -482,7 +482,7 @@ fn release_refuses_while_port_listening() {
 #[test]
 fn release_moves_whole_activity_with_cmd_cwd() {
     let mut d = booked();
-    add_service(&mut d, "shop", "stand", web(41002)).unwrap();
+    add_service(&mut d, "shop", "stand", web(41002), false).unwrap();
     let ports = release(&mut d, "shop", "stand", "2026-11-28", &nothing_listens).unwrap();
     assert_eq!(ports, vec![41002, 41003]);
     let reg = d.registry().unwrap();

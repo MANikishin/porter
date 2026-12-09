@@ -464,12 +464,16 @@ pub fn add(
         Err(code) => return code,
     };
     let before = current_warnings(&paths);
+    let log =
+        crate::daemon::supervisor::log_path(&paths.logs, &ServiceKey::new(project, &service.id).0);
+    let id_has_log = log.exists();
     let result = writer::edit(&paths, |doc| {
         Ok(booking::add_service(
             doc,
             project,
             activity,
             service.clone(),
+            id_has_log,
         ))
     });
     match result {
@@ -484,6 +488,9 @@ pub fn add(
                     msg::port_outside_activity(*port, activity, &join(ports))
                 }
                 AddError::PortInUse { port, service } => msg::port_in_use(*port, service),
+                AddError::IdHasLog(id) => {
+                    msg::id_has_log(&ServiceKey::new(project, id).0, log.display())
+                }
                 AddError::Edit(e) => return edit_error(e, err),
             };
             let _ = writeln!(err, "{text}");
@@ -532,8 +539,15 @@ pub fn service(
         Err(code) => return code,
     };
     let key = ServiceKey::new(&req.project, &req.id);
-    let log = crate::daemon::supervisor::log_path(&paths.logs, &key.0);
-    req.has_log = log.exists();
+    let log_of = |id: &str| {
+        crate::daemon::supervisor::log_path(&paths.logs, &ServiceKey::new(&req.project, id).0)
+    };
+    let log = log_of(&req.id);
+    req.logged = [Some(req.id.clone()), req.new_id.clone()]
+        .into_iter()
+        .flatten()
+        .filter(|id| log_of(id).exists())
+        .collect();
     let (project, id) = (req.project.clone(), req.id.clone());
     let before = current_warnings(&paths);
     let result = writer::edit(&paths, |doc| Ok(describe(doc, req.clone())));
@@ -554,6 +568,14 @@ pub fn service(
                 ServiceError::RenameDescribed => msg::rename_described(&key.0),
                 ServiceError::RenameHasLog => msg::rename_has_log(&key.0, log.display()),
                 ServiceError::IdTaken(taken) => rmsg::service_id_duplicate(taken, &project),
+                ServiceError::IdHasLog(new) => {
+                    msg::id_has_log(&ServiceKey::new(&project, new).0, log_of(new).display())
+                }
+                ServiceError::PortBooked {
+                    port,
+                    holder,
+                    activity,
+                } => msg::port_booked_by(*port, holder, activity.as_deref()),
                 ServiceError::Edit(e) => return edit_error(e, err),
             };
             let _ = writeln!(err, "{text}");
@@ -816,7 +838,11 @@ pub fn adopt(
     // `porter service`, never written (POR-47: the process on the port is
     // often not the command that was typed, `node …/vite` for `npm run dev`).
     let pids: Vec<u32> = listening.iter().map(|(_, pid)| *pid).collect();
-    let lines = crate::daemon::discovery::process::command_lines(&pids);
+    let lines: std::collections::BTreeMap<u32, Vec<String>> =
+        crate::daemon::discovery::process::command_lines(&pids)
+            .into_iter()
+            .map(|(pid, cmd)| (pid, mask_secrets(&cmd)))
+            .collect();
     let observed: Vec<(&Service, Option<&Vec<String>>)> = project
         .services
         .iter()
@@ -1114,4 +1140,107 @@ pub fn migrate(
         );
     }
     ExitCode::Ok
+}
+
+/// Words of an option or variable name that mark its value as a secret.
+const SECRET_WORDS: &[&str] = &[
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "key",
+    "auth",
+    "credential",
+];
+
+fn secret_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|w| name.contains(w))
+}
+
+/// A command line with what may be a secret replaced by `***`, before
+/// `porter adopt` prints it: the value of an option whose name holds a
+/// secret word (`--token=…`, `--token …`), a `KEY=value` word whose key
+/// does, and the user part of a URL (`postgres://user:pass@host`).
+pub(crate) fn mask_secrets(cmd: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(cmd.len());
+    let mut mask_next = false;
+    for word in cmd {
+        if std::mem::take(&mut mask_next) {
+            out.push("***".to_string());
+            continue;
+        }
+        let mut word = word.clone();
+        if let Some((name, _)) = word.split_once('=') {
+            if secret_name(name) {
+                word = format!("{name}=***");
+            }
+        } else if word.starts_with('-') && secret_name(word.trim_start_matches('-')) {
+            mask_next = true;
+        }
+        out.push(mask_url_user(&word));
+    }
+    out
+}
+
+/// `scheme://user:pass@host…` → `scheme://***@host…`, anywhere in `word`.
+fn mask_url_user(word: &str) -> String {
+    let Some(scheme_end) = word.find("://") else {
+        return word.to_string();
+    };
+    let rest_start = scheme_end + 3;
+    let rest = &word[rest_start..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@') {
+        Some(at) => format!("{}***{}", &word[..rest_start], &rest[at..]),
+        None => word.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn secrets_in_a_command_line_are_masked() {
+        for (line, want) in [
+            ("node app --token abc", "node app --token ***"),
+            (
+                "node app --token=abc --port 7601",
+                "node app --token=*** --port 7601",
+            ),
+            (
+                "app --api-key k --db-password=p",
+                "app --api-key *** --db-password=***",
+            ),
+            ("app --Auth x", "app --Auth ***"),
+            (
+                "env API_TOKEN=abc PORT=7601 node",
+                "env API_TOKEN=*** PORT=7601 node",
+            ),
+            (
+                "app postgres://u:p@h:5432/db",
+                "app postgres://***@h:5432/db",
+            ),
+            (
+                "app --db=postgres://u:p@h/db",
+                "app --db=postgres://***@h/db",
+            ),
+            (
+                "git https://tok@example.com/x",
+                "git https://***@example.com/x",
+            ),
+            (
+                "node node_modules/.bin/vite --port 7601",
+                "node node_modules/.bin/vite --port 7601",
+            ),
+            ("app https://example.com/a@b", "app https://example.com/a@b"),
+        ] {
+            assert_eq!(mask_secrets(&words(line)).join(" "), want, "{line}");
+        }
+    }
 }
