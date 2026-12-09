@@ -109,10 +109,15 @@ interface Run {
   err: string
 }
 
-/** Runs a command without blocking the event loop the server lives on. */
+/**
+ * Runs a command without blocking the event loop the server lives on. On
+ * macOS and Linux it runs in a session of its own, with no controlling
+ * terminal: a script that asks on /dev/tty must never reach the terminal
+ * the tests were started from.
+ */
 function run(cmd: string, args: string[], env: Record<string, string>, input?: string): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { env })
+    const child = spawn(cmd, args, { env, detached: process.platform !== 'win32' })
     child.stdin.end(input ?? '')
     let out = ''
     let err = ''
@@ -147,8 +152,13 @@ function renderedEntry(sys: 'Linux' | 'Darwin', exe: string, opts: { marked?: bo
 const entryPath = (sys: 'Linux' | 'Darwin', name = 'org.example.porter') =>
   sys === 'Darwin' ? `Library/LaunchAgents/${name}.plist` : `.config/systemd/user/${name}.service`
 
+const WITH_TTY = path.join(ROOT, 'tests/scripts/with-tty.py')
+const PROMPT = 'Add Porter to your PATH so you can type `porter`? [Y/n] '
+const hasPython = spawnSync('python3', ['-c', '1'], { stdio: 'ignore' }).status === 0
+if (!hasPython) console.warn('SKIPPED install.sh terminal tests: no python3 on PATH')
+
 /** A machine for install.sh: a temp HOME, a faked `uname`, an install dir. */
-function shMachine(sys: 'Linux' | 'Darwin', arch: string, dirName = '.local/bin') {
+function shMachine(sys: 'Linux' | 'Darwin', arch: string, dirName = '.local/bin', opts: { shell?: string; env?: Record<string, string> } = {}) {
   const home = tempDir()
   const fakeBin = path.join(home, 'fake-bin')
   fs.mkdirSync(fakeBin)
@@ -159,14 +169,28 @@ function shMachine(sys: 'Linux' | 'Darwin', arch: string, dirName = '.local/bin'
   )
   const dir = path.join(home, dirName)
   const log = path.join(home, 'porter-calls.log')
-  const env = {
+  const env: Record<string, string> = {
     PATH: `${fakeBin}:${process.env.PATH}`,
     HOME: home,
     PORTER_DOWNLOAD_URL: BASE,
     PORTER_FAKE_LOG: log,
+    SHELL: opts.shell ?? '/bin/zsh',
+    ...opts.env,
   }
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [])
   const install = (...args: string[]) => run('sh', [SH, ...args], env)
+  /**
+   * The script as `curl … | sh` runs it in a terminal: standard input is not
+   * the terminal, /dev/tty is. `answer` is typed when the PATH question shows.
+   */
+  const inTerminal = (answer: string, ...args: string[]) =>
+    run('python3', [WITH_TTY, answer, PROMPT.trimEnd(), '--', 'sh', '-c', 'sh "$0" "$@" </dev/null', SH, ...args], env)
+  /** What a new login shell of `shell` would find for `porter`, after reading `profile`. */
+  const found = (profile: string) =>
+    spawnSync('sh', ['-c', '. "$1" && command -v porter', 'sh', profile], {
+      env: { PATH: '/usr/bin:/bin', HOME: home },
+      encoding: 'utf8',
+    }).stdout.trim()
   /** The script as `curl … | sh` runs it: from standard input. */
   const piped = (text: string) => run('sh', ['-s', '--', '--dir', dir], env, text)
   /** Writes a Porter entry into HOME. */
@@ -176,13 +200,28 @@ function shMachine(sys: 'Linux' | 'Darwin', arch: string, dirName = '.local/bin'
     fs.writeFileSync(file, text)
     return file
   }
-  return { home, dir, dest: path.join(dir, 'porter'), calls, install, piped, entry }
+  return { home, dir, dest: path.join(dir, 'porter'), env, calls, install, inTerminal, found, piped, entry }
 }
 
-/** Files in `home` other than the ones the test made. */
+/** Shell profiles in `home`, and fish's own folder. */
 function rcFiles(home: string): string[] {
-  return fs.readdirSync(home).filter((f) => /^\.(profile|bash|zsh|zprofile|config\/fish)/.test(f))
+  const files = fs.readdirSync(home).filter((f) => /^\.(profile|bash|zsh|zprofile)/.test(f))
+  if (fs.existsSync(path.join(home, '.config/fish'))) files.push('.config/fish')
+  return files
 }
+
+/** The lines from "Next steps:" to the end; they must be the last lines printed. */
+function nextSteps(out: string): string[] {
+  const lines = out.trimEnd().split('\n')
+  const at = lines.lastIndexOf('Next steps:')
+  expect(at, `no "Next steps:" in\n${out}`).toBeGreaterThanOrEqual(0)
+  return lines.slice(at + 1)
+}
+
+const MARK = '# Added by the Porter installer: puts `porter` on your PATH.'
+const marks = (file: string) => fs.readFileSync(file, 'utf8').split(MARK).length - 1
+const DAEMON_STEP = 'Run: porter daemon install   (starts Porter now and at every login)'
+const OPEN_STEP = 'Open http://127.0.0.1:7720 in your browser'
 
 describe('install.sh', () => {
   it('installs the latest release for the detected target and checks its sum', async () => {
@@ -195,10 +234,15 @@ describe('install.sh', () => {
     expect(fs.readFileSync(m.dest, 'utf8')).toBe(fakePorter(LATEST))
     expect(fs.statSync(m.dest).mode & 0o111).not.toBe(0)
     expect(r.out).toContain(`installed ${m.dest} (${LATEST})`)
-    expect(r.out).toContain('next: run `porter daemon install` once')
-    expect(r.out).toContain(`export PATH="${m.dir}:$PATH"`)
+    expect(r.out, 'no terminal: nothing is asked').not.toContain('[Y/n]')
+    expect(nextSteps(r.out)).toEqual([
+      '  1. Add Porter to your PATH: add this line to ~/.zshrc, then open a new terminal window:',
+      `       export PATH="${m.dir}:$PATH"`,
+      `  2. ${DAEMON_STEP}`,
+      `  3. ${OPEN_STEP}`,
+    ])
     expect(m.calls(), 'the binary is not run on a fresh install').toEqual([])
-    expect(rcFiles(m.home), 'no shell rc file is written').toEqual([])
+    expect(rcFiles(m.home), 'no terminal, no consent: no shell profile is written').toEqual([])
     expect(fs.readdirSync(m.dir), 'no temp file is left beside it').toEqual(['porter'])
   })
 
@@ -268,6 +312,11 @@ describe('install.sh', () => {
         `porter-${LATEST} daemon install --keep-env`,
       ])
       expect(r.out).toContain(`installed a fake service for porter ${LATEST}`)
+      expect(nextSteps(r.out).slice(-2), 'the restart replaces the daemon install step').toEqual([
+        `  2. Porter already runs in the background and was restarted on ${LATEST}`,
+        `  3. ${OPEN_STEP}`,
+      ])
+      expect(r.out).not.toContain('porter daemon install   (')
       expect(fs.readdirSync(m.dir)).toEqual(['porter'])
     })
   }
@@ -287,7 +336,10 @@ describe('install.sh', () => {
       expect(m.calls()).toEqual([])
       expect(r.out).toMatch(/a Porter service runs another binary \(.*\); left as it is/)
       expect(r.out).toContain(path.dirname(brew))
-      expect(r.out).not.toContain('next: run')
+      expect(nextSteps(r.out).slice(-2)).toEqual([
+        expect.stringMatching(/^ {2}2\. A Porter service runs another copy of porter \(.*\); to switch it to this one, run: porter daemon install$/),
+        `  3. ${OPEN_STEP}`,
+      ])
     })
   }
 
@@ -367,6 +419,232 @@ describe('install.sh', () => {
   })
 })
 
+describe('install.sh: PATH', () => {
+  const linux = (opts: Parameters<typeof shMachine>[3] = {}, dirName?: string) => {
+    const m = shMachine('Linux', 'x86_64', dirName, opts)
+    publishTarGz(LATEST, 'x86_64-unknown-linux-musl')
+    return m
+  }
+  const mac = (opts: Parameters<typeof shMachine>[3] = {}) => {
+    const m = shMachine('Darwin', 'arm64', undefined, opts)
+    publishTarGz(LATEST, 'aarch64-apple-darwin')
+    return m
+  }
+
+  describe.skipIf(!hasPython)('in a terminal', () => {
+    for (const answer of ['y', '', 'Yes']) {
+      it(`asks, and "${answer}" adds the folder to ~/.zshrc once`, async () => {
+        const m = mac()
+        const r = await m.inTerminal(answer)
+        expect(r.code, r.out).toBe(0)
+        expect(r.out).toContain(`porter-install: ${m.dir} is not on your PATH yet, so typing \`porter\` would not work`)
+        expect(r.out).toContain(PROMPT)
+        const zshrc = path.join(m.home, '.zshrc')
+        expect(fs.readFileSync(zshrc, 'utf8')).toBe(`\n${MARK}\nexport PATH="${m.dir}:$PATH"\n`)
+        expect(m.found(zshrc), 'a new shell finds porter').toBe(m.dest)
+        expect(r.out).toContain(`porter-install: added ${m.dir} to your PATH in ~/.zshrc`)
+        expect(nextSteps(r.out)).toEqual([
+          '  1. Open a new terminal window (or run: source ~/.zshrc)',
+          `  2. ${DAEMON_STEP}`,
+          `  3. ${OPEN_STEP}`,
+        ])
+      })
+    }
+
+    for (const answer of ['n', 'no', 'later', '<eof>']) {
+      it(`asks, and "${answer}" leaves every profile alone`, async () => {
+        const m = mac()
+        fs.writeFileSync(path.join(m.home, '.zshrc'), 'alias ll="ls -l"\n')
+        const r = await m.inTerminal(answer)
+        expect(r.code, r.out).toBe(0)
+        expect(r.out).toContain(PROMPT)
+        expect(fs.readFileSync(path.join(m.home, '.zshrc'), 'utf8')).toBe('alias ll="ls -l"\n')
+        expect(rcFiles(m.home)).toEqual(['.zshrc'])
+        expect(nextSteps(r.out)).toEqual([
+          '  1. Add Porter to your PATH: add this line to ~/.zshrc, then open a new terminal window:',
+          `       export PATH="${m.dir}:$PATH"`,
+          `  2. ${DAEMON_STEP}`,
+          `  3. ${OPEN_STEP}`,
+        ])
+      })
+    }
+
+    for (const [how, args, env] of [
+      ['--no-modify-path', ['--no-modify-path'], {}],
+      ['PORTER_INSTALL_MODIFY_PATH=no', [], { PORTER_INSTALL_MODIFY_PATH: 'no' }],
+      ['--no-modify-path over PORTER_INSTALL_MODIFY_PATH=yes', ['--no-modify-path'], { PORTER_INSTALL_MODIFY_PATH: 'yes' }],
+    ] as const) {
+      it(`${how}: does not ask and writes nothing`, async () => {
+        const m = linux({ shell: '/bin/bash', env })
+        const r = await m.inTerminal('y', ...args)
+        expect(r.code, r.out).toBe(0)
+        expect(r.out).not.toContain('[Y/n]')
+        expect(rcFiles(m.home)).toEqual([])
+        expect(nextSteps(r.out)[0]).toBe('  1. Add Porter to your PATH: add this line to ~/.bashrc, then open a new terminal window:')
+      })
+    }
+
+    it('a folder already on PATH: nothing is asked, and the steps start with the daemon', async () => {
+      const m = linux({ shell: '/bin/bash' })
+      m.env.PATH = `${m.dir}:${m.env.PATH}`
+      const r = await m.inTerminal('y')
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).not.toContain('[Y/n]')
+      expect(r.out).not.toContain('not on your PATH')
+      expect(rcFiles(m.home)).toEqual([])
+      expect(nextSteps(r.out)).toEqual([`  1. ${DAEMON_STEP}`, `  2. ${OPEN_STEP}`])
+    })
+  })
+
+  // Without a terminal: --yes or the environment decide.
+  for (const [sys, shell, profile, existing] of [
+    ['Darwin', '/bin/zsh', '.zshrc', []],
+    ['Linux', '/usr/bin/zsh', '.zshrc', []],
+    ['Linux', '/bin/bash', '.bashrc', []],
+    // A login Terminal on macOS runs bash as a login shell: it reads the
+    // first of these that exists, so a new .bash_profile would hide .profile.
+    ['Darwin', '/bin/bash', '.bash_profile', []],
+    ['Darwin', '/bin/bash', '.bash_login', ['.bash_login', '.profile']],
+    ['Darwin', '/bin/bash', '.profile', ['.profile']],
+    ['Darwin', '/opt/homebrew/bin/bash', '.bash_profile', ['.bash_profile', '.profile']],
+  ] as const) {
+    it(`--yes with ${shell} on ${sys} (${existing.join(', ') || 'no profile yet'}) writes ${profile}`, async () => {
+      const m = sys === 'Darwin' ? mac({ shell }) : linux({ shell })
+      for (const f of existing) fs.writeFileSync(path.join(m.home, f), `# ${f} of the user`)
+      const r = await m.install('--yes')
+      expect(r.code, r.err).toBe(0)
+      const file = path.join(m.home, profile)
+      const before = existing.includes(profile as never) ? `# ${profile} of the user\n` : ''
+      expect(fs.readFileSync(file, 'utf8')).toBe(`${before}\n${MARK}\nexport PATH="${m.dir}:$PATH"\n`)
+      for (const f of existing.filter((f) => f !== profile)) {
+        expect(fs.readFileSync(path.join(m.home, f), 'utf8'), `${f} is untouched`).toBe(`# ${f} of the user`)
+      }
+      expect(rcFiles(m.home).sort()).toEqual([...new Set([profile, ...existing])].sort())
+      expect(m.found(file)).toBe(m.dest)
+      expect(nextSteps(r.out)[0]).toBe(`  1. Open a new terminal window (or run: source ~/${profile})`)
+    })
+  }
+
+  it('zsh with ZDOTDIR writes the .zshrc there', async () => {
+    const m = mac()
+    const zdot = path.join(m.home, 'zsh')
+    m.env.ZDOTDIR = zdot
+    const r = await m.install('--yes')
+    expect(r.code, r.err).toBe(0)
+    expect(marks(path.join(zdot, '.zshrc'))).toBe(1)
+    expect(rcFiles(m.home)).toEqual([])
+    expect(nextSteps(r.out)[0]).toBe('  1. Open a new terminal window (or run: source ~/zsh/.zshrc)')
+  })
+
+  it('fish gets a file of its own in conf.d', async () => {
+    const m = linux({ shell: '/usr/bin/fish' })
+    const r = await m.install('--yes')
+    expect(r.code, r.err).toBe(0)
+    const file = path.join(m.home, '.config/fish/conf.d/porter.fish')
+    expect(fs.readFileSync(file, 'utf8')).toBe(
+      `${MARK}\nif not contains -- '${m.dir}' $PATH\n    set -gx PATH '${m.dir}' $PATH\nend\n`,
+    )
+    expect(nextSteps(r.out)[0]).toBe('  1. Open a new terminal window (or run: source ~/.config/fish/conf.d/porter.fish)')
+    const fish = spawnSync('fish', ['--version'], { stdio: 'ignore' })
+    if (fish.status === 0) {
+      const f = spawnSync('fish', ['--no-config', '-c', `source '${file}'; and command -v porter`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: m.home } })
+      expect(f.stdout.trim()).toBe(m.dest)
+    }
+  })
+
+  // (An unset SHELL is not tried: bash, which is macOS's sh, fills it in
+  // from the user database.)
+  for (const shell of ['/bin/tcsh', '/bin/sh', '']) {
+    it(`--yes with an unknown shell (${shell || 'SHELL empty'}) writes nothing and prints the line`, async () => {
+      const m = linux({ shell })
+      const r = await m.install('--yes')
+      expect(r.code, r.err).toBe(0)
+      expect(rcFiles(m.home)).toEqual([])
+      expect(nextSteps(r.out).slice(0, 2)).toEqual([
+        "  1. Add Porter to your PATH: add this line to your shell's profile, then open a new terminal window:",
+        `       export PATH="${m.dir}:$PATH"`,
+      ])
+    })
+  }
+
+  it('fish without consent prints its own line', async () => {
+    const m = linux({ shell: '/usr/local/bin/fish' })
+    const r = await m.install()
+    expect(r.code, r.err).toBe(0)
+    expect(rcFiles(m.home)).toEqual([])
+    expect(nextSteps(r.out).slice(0, 2)).toEqual([
+      '  1. Add Porter to your PATH: run this line, then open a new terminal window:',
+      `       fish_add_path '${m.dir}'`,
+    ])
+  })
+
+  it('PORTER_INSTALL_MODIFY_PATH=yes consents without a terminal', async () => {
+    const m = linux({ shell: '/bin/bash', env: { PORTER_INSTALL_MODIFY_PATH: 'yes' } })
+    const r = await m.install()
+    expect(r.code, r.err).toBe(0)
+    expect(marks(path.join(m.home, '.bashrc'))).toBe(1)
+  })
+
+  it('refuses a PORTER_INSTALL_MODIFY_PATH that is not yes or no, before downloading', async () => {
+    const m = linux({ env: { PORTER_INSTALL_MODIFY_PATH: 'maybe' } })
+    const r = await m.install()
+    expect(r.code).toBe(1)
+    expect(r.err).toContain("PORTER_INSTALL_MODIFY_PATH must be yes or no, not 'maybe'")
+    expect(requests).toEqual([])
+  })
+
+  it('run twice, the profile holds one block, and the second run says so', async () => {
+    const m = mac()
+    fs.writeFileSync(path.join(m.home, '.zshrc'), 'export EDITOR=vi') // no final newline
+    expect((await m.install('--yes')).code).toBe(0)
+    const r = await m.install('--yes')
+    expect(r.code, r.err).toBe(0)
+    const zshrc = path.join(m.home, '.zshrc')
+    expect(fs.readFileSync(zshrc, 'utf8')).toBe(`export EDITOR=vi\n\n${MARK}\nexport PATH="${m.dir}:$PATH"\n`)
+    expect(r.out).toContain(`porter-install: ~/.zshrc already adds ${m.dir} to your PATH`)
+    expect(nextSteps(r.out)[0], 'this terminal still lacks it').toBe('  1. Open a new terminal window (or run: source ~/.zshrc)')
+  })
+
+  for (const line of ['export PATH="$HOME/.local/bin:$PATH"', "export PATH=~/.local/bin:$PATH", 'path+=($HOME/.local/bin)']) {
+    it(`a line the user wrote (${line}) counts as done`, async () => {
+      const m = mac()
+      fs.writeFileSync(path.join(m.home, '.zshrc'), `${line}\n`)
+      const r = await m.install('--yes')
+      expect(r.code, r.err).toBe(0)
+      expect(fs.readFileSync(path.join(m.home, '.zshrc'), 'utf8')).toBe(`${line}\n`)
+      expect(r.out).toContain('already adds')
+    })
+  }
+
+  it('a folder whose name needs quoting is written so a shell reads it back', async () => {
+    const m = linux({ shell: '/bin/bash' }, `odd "dir" $x 'q' \\ b`)
+    const r = await m.install('--yes', '--dir', m.dir)
+    expect(r.code, r.err).toBe(0)
+    const bashrc = path.join(m.home, '.bashrc')
+    expect(m.found(bashrc)).toBe(m.dest)
+    expect(nextSteps(r.out)[0]).toBe('  1. Open a new terminal window (or run: source ~/.bashrc)')
+    const r2 = await m.install('--yes', '--dir', m.dir)
+    expect(r2.code, r2.err).toBe(0)
+    expect(marks(bashrc), 'detected again by its marker').toBe(1)
+    // Declined, the line printed reads the folder back too.
+    const m2 = linux({ shell: '/bin/bash' }, `odd "dir" $x 'q' \\ b`)
+    const r3 = await m2.install('--dir', m2.dir)
+    const line = nextSteps(r3.out)[1].trim()
+    fs.writeFileSync(path.join(m2.home, 'by-hand'), `${line}\n`)
+    expect(m2.found(path.join(m2.home, 'by-hand'))).toBe(m2.dest)
+  })
+
+  it('the daemon is never mentioned before the PATH is sorted', async () => {
+    const m = linux({ shell: '/bin/bash' })
+    const r = await m.install()
+    expect(r.code, r.err).toBe(0)
+    const lines = r.out.trimEnd().split('\n')
+    const first = lines.findIndex((l) => l.includes('daemon install'))
+    expect(lines[first]).toBe(`  2. ${DAEMON_STEP}`)
+    expect(lines[first - 2]).toMatch(/^ {2}1\. Add Porter to your PATH/)
+  })
+})
+
 // install.ps1 needs PowerShell. On Linux or macOS it runs too (CI's ubuntu
 // runner has pwsh): the task lookup is skipped there, so the upgrade test
 // covers the binary swap, not the task.
@@ -398,12 +676,60 @@ describe.skipIf(!pwsh)('install.ps1', () => {
     return name
   }
 
-  function psMachine(arch: string) {
-    const dir = path.join(tempDir(), 'Programs', 'porter')
-    const env = { ...(process.env as Record<string, string>), PORTER_DOWNLOAD_URL: BASE, PROCESSOR_ARCHITECTURE: arch }
-    const install = (...args: string[]) => run(pwsh!, ['-NoProfile', '-NonInteractive', '-File', PS1, '-InstallDir', dir, ...args], env)
-    return { dir, dest: path.join(dir, 'porter.exe'), install }
+  const q = (t: string) => `'${t.replace(/'/g, "''")}'`
+  /**
+   * The user's PATH in the registry, faked: the script calls these two
+   * functions when the caller already has them, so no test reads or writes
+   * the real one (on Linux .NET would not keep it anyway).
+   */
+  const userPathStubs = (file: string) =>
+    [
+      `function Get-PorterInstallUserPath { if (Test-Path -LiteralPath ${q(file)}) { Get-Content -Raw -LiteralPath ${q(file)} } else { $null } }`,
+      `function Set-PorterInstallUserPath([string]$Value) { Set-Content -NoNewline -LiteralPath ${q(file)} -Value $Value }`,
+    ].join('\n')
+
+  function psMachine(arch: string, opts: { userPath?: string | ((dir: string, work: string) => string); env?: Record<string, string> } = {}) {
+    const work = tempDir()
+    const dir = path.join(work, 'Programs', 'porter')
+    const userPathFile = path.join(work, 'user-path')
+    if (opts.userPath !== undefined) {
+      fs.writeFileSync(userPathFile, typeof opts.userPath === 'string' ? opts.userPath : opts.userPath(dir, work))
+    }
+    const env: Record<string, string> = { ...(process.env as Record<string, string>), PORTER_DOWNLOAD_URL: BASE, PROCESSOR_ARCHITECTURE: arch, ...opts.env }
+    /**
+     * Runs the script in a session that has the fake user PATH and a session
+     * PATH of its own; prints that session's PATH afterwards. With `answer`,
+     * the session is interactive and reads the answer from standard input.
+     */
+    const install = (...args: string[]) => installAnswering(undefined, ...args)
+    const installAnswering = (answer: string | undefined, ...args: string[]) => {
+      const wrapper = path.join(work, 'run.ps1')
+      fs.writeFileSync(
+        wrapper,
+        [
+          userPathStubs(userPathFile),
+          `$env:Path = 'C:\\Windows\\system32;C:\\Windows'`,
+          `& ${q(PS1)} -InstallDir ${q(dir)} ${args.join(' ')}`,
+          `"SESSION PATH: $env:Path"`,
+        ].join('\n'),
+      )
+      const flags = answer === undefined ? ['-NonInteractive'] : []
+      return run(pwsh!, ['-NoProfile', ...flags, '-File', wrapper], env, answer === undefined ? undefined : `${answer}\n`)
+    }
+    const userPath = () => (fs.existsSync(userPathFile) ? fs.readFileSync(userPathFile, 'utf8') : undefined)
+    return { dir, dest: path.join(dir, 'porter.exe'), env, install, installAnswering, userPath }
   }
+
+  /** The script's own lines: without the wrapper's SESSION PATH line. */
+  const own = (out: string) => out.replace(/^SESSION PATH: .*\n?/m, '')
+  const session = (out: string) => /^SESSION PATH: (.*)$/m.exec(out)?.[1]
+  const WIN_DAEMON = 'Run: porter daemon install   (starts Porter now and at every logon)'
+  const manualSteps = (dir: string) => [
+    '  1. Add Porter to your PATH: run this line, then open a new PowerShell window:',
+    `       [Environment]::SetEnvironmentVariable('Path', '${dir};' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`,
+    `  2. ${WIN_DAEMON}`,
+    `  3. ${OPEN_STEP}`,
+  ]
 
   it('installs the latest release and checks its sum', async () => {
     const m = psMachine('AMD64')
@@ -412,8 +738,95 @@ describe.skipIf(!pwsh)('install.ps1', () => {
     expect(r.code, r.err + r.out).toBe(0)
     expect(requests).toContain(`/releases/download/v${LATEST}/${archive}`)
     expect(fs.readFileSync(m.dest, 'utf8')).toBe(`fake porter.exe ${LATEST}\n`)
-    expect(r.out).toContain('next: run `porter daemon install` once')
+    expect(r.out, 'not interactive: nothing is asked').not.toContain('[Y/n]')
+    expect(m.userPath(), 'no consent: the user PATH is not written').toBeUndefined()
+    expect(nextSteps(own(r.out))).toEqual(manualSteps(m.dir))
   })
+
+  for (const [how, args, env] of [
+    ['-Yes', ['-Yes'], {}],
+    ['PORTER_INSTALL_MODIFY_PATH=yes', [], { PORTER_INSTALL_MODIFY_PATH: 'yes' }],
+  ] as const) {
+    it(`${how} adds the folder to the user PATH once, and to this session`, async () => {
+      const m = psMachine('AMD64', { userPath: '%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Tools', env })
+      await publishZip(LATEST)
+      const r = await m.install(...args)
+      expect(r.code, r.err + r.out).toBe(0)
+      expect(m.userPath(), 'first, the rest kept as written').toBe(`${m.dir};%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Tools`)
+      expect(session(r.out), 'porter works in this window at once').toBe(`${m.dir};C:\\Windows\\system32;C:\\Windows`)
+      expect(r.out).toContain(`porter-install: added ${m.dir} to your user PATH`)
+      expect(nextSteps(own(r.out)), 'no new window needed').toEqual([`  1. ${WIN_DAEMON}`, `  2. ${OPEN_STEP}`])
+      const again = await m.install(...args)
+      expect(again.code, again.err + again.out).toBe(0)
+      expect(m.userPath(), 'run twice, added once').toBe(`${m.dir};%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Tools`)
+    })
+  }
+
+  it('an empty user PATH becomes the folder alone', async () => {
+    const m = psMachine('AMD64')
+    await publishZip(LATEST)
+    const r = await m.install('-Yes')
+    expect(r.code, r.err + r.out).toBe(0)
+    expect(m.userPath()).toBe(m.dir)
+  })
+
+  for (const [answer, added] of [['y', true], ['', true], ['n', false], ['nope', false]] as const) {
+    it(`asks, and "${answer}" ${added ? 'adds the folder' : 'changes nothing'}`, async () => {
+      const m = psMachine('AMD64', { userPath: 'C:\\Tools' })
+      await publishZip(LATEST)
+      const r = await m.installAnswering(answer)
+      expect(r.code, r.err + r.out).toBe(0)
+      expect(r.out).toContain('Add Porter to your PATH so you can type `porter`? [Y/n]')
+      expect(m.userPath()).toBe(added ? `${m.dir};C:\\Tools` : 'C:\\Tools')
+      expect(nextSteps(own(r.out))).toEqual(added ? [`  1. ${WIN_DAEMON}`, `  2. ${OPEN_STEP}`] : manualSteps(m.dir))
+    })
+  }
+
+  it('-NoModifyPath wins over PORTER_INSTALL_MODIFY_PATH=yes and asks nothing', async () => {
+    const m = psMachine('AMD64', { userPath: 'C:\\Tools', env: { PORTER_INSTALL_MODIFY_PATH: 'yes' } })
+    await publishZip(LATEST)
+    const r = await m.installAnswering('y', '-NoModifyPath')
+    expect(r.code, r.err + r.out).toBe(0)
+    expect(r.out).not.toContain('[Y/n]')
+    expect(m.userPath()).toBe('C:\\Tools')
+    expect(nextSteps(own(r.out))).toEqual(manualSteps(m.dir))
+  })
+
+  it('refuses a PORTER_INSTALL_MODIFY_PATH that is not yes or no, before downloading', async () => {
+    const m = psMachine('AMD64', { env: { PORTER_INSTALL_MODIFY_PATH: 'maybe' } })
+    const r = await m.install()
+    expect(r.code).not.toBe(0)
+    // (pwsh wraps the error at the window's width.)
+    expect(r.err + r.out).toContain('PORTER_INSTALL_MODIFY_PATH must be yes or no')
+    expect(r.err + r.out).toContain("'maybe'")
+    expect(requests).toEqual([])
+  })
+
+  for (const [how, written] of [
+    ['as %VAR%', (dir: string, work: string) => `%PORTER_TEST_BASE%${dir.slice(work.length)}`],
+    ['in another case', (dir: string) => dir.toUpperCase()],
+    ['with a trailing \\', (dir: string) => `${dir}\\`],
+  ] as const) {
+    it(`a folder already in the user PATH (${how}) is not added again; this session gets it`, async () => {
+      let base = ''
+      const m = psMachine('AMD64', {
+        userPath: (dir, work) => {
+          base = work
+          return `C:\\Tools;${written(dir, work)}`
+        },
+      })
+      await publishZip(LATEST)
+      m.env.PORTER_TEST_BASE = base
+      {
+        const r = await m.installAnswering('y')
+        expect(r.code, r.err + r.out).toBe(0)
+        expect(r.out, 'nothing is asked').not.toContain('[Y/n]')
+        expect(m.userPath()).toBe(`C:\\Tools;${written(m.dir, base)}`)
+        expect(session(r.out)).toBe(`${m.dir};C:\\Windows\\system32;C:\\Windows`)
+        expect(nextSteps(own(r.out))).toEqual([`  1. ${WIN_DAEMON}`, `  2. ${OPEN_STEP}`])
+      }
+    })
+  }
 
   it('refuses an archive whose checksum does not match and installs nothing', async () => {
     const m = psMachine('AMD64')
@@ -433,9 +846,13 @@ describe.skipIf(!pwsh)('install.ps1', () => {
   })
 
   it('run through iex, leaves the session alive and unchanged, failing or not', async () => {
-    const dir = path.join(tempDir(), 'Programs', 'porter')
+    const work = tempDir()
+    const dir = path.join(work, 'Programs', 'porter')
+    const userPathFile = path.join(work, 'user-path')
     await publishZip(LATEST)
     const session = [
+      userPathStubs(userPathFile),
+      `$env:Path = 'C:\\Windows'`,
       `$script = Get-Content -Raw -LiteralPath '${PS1}'`,
       `$env:PORTER_INSTALL_DIR = '${dir}'`,
       // A failure: the session catches it and goes on.
@@ -443,7 +860,9 @@ describe.skipIf(!pwsh)('install.ps1', () => {
       `try { $script | iex } catch { "caught: $_" }`,
       // A success.
       `$env:PROCESSOR_ARCHITECTURE = 'AMD64'`,
+      `$env:PORTER_INSTALL_MODIFY_PATH = 'yes'`,
       `$script | iex`,
+      `"session path: $env:Path"`,
       `"alive; EAP=$ErrorActionPreference; Dest=$([bool](Get-Variable Dest -ErrorAction SilentlyContinue))"`,
     ].join('\n')
     const env = { ...(process.env as Record<string, string>), PORTER_DOWNLOAD_URL: BASE }
@@ -452,6 +871,8 @@ describe.skipIf(!pwsh)('install.ps1', () => {
     expect(r.out).toContain('caught: porter-install: error: unsupported processor: x86')
     expect(fs.readFileSync(path.join(dir, 'porter.exe'), 'utf8')).toBe(`fake porter.exe ${LATEST}\n`)
     expect(r.out, 'nothing the script set stays in the session').toContain('alive; EAP=Continue; Dest=False')
+    expect(r.out, 'but porter works in it at once').toContain(`session path: ${dir};C:\\Windows`)
+    expect(fs.readFileSync(userPathFile, 'utf8')).toBe(dir)
   })
 
   it('upgrades over an existing binary', async () => {

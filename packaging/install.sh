@@ -5,10 +5,16 @@
 #   curl -fsSL …/install.sh | sh -s -- --version 2.0.0 --dir "$HOME/bin"
 #
 # Downloads porter-<version>-<target>.tar.gz and SHA256SUMS from the release,
-# checks the archive's SHA-256, and puts `porter` into ~/.local/bin (no sudo,
-# no shell rc files touched). If a Porter service (`porter daemon install`)
-# already runs the binary being replaced, it is installed again with
-# `--keep-env`, so it runs the new one with the overrides it had.
+# checks the archive's SHA-256, and puts `porter` into ~/.local/bin (no sudo).
+# If a Porter service (`porter daemon install`) already runs the binary being
+# replaced, it is installed again with `--keep-env`, so it runs the new one
+# with the overrides it had.
+#
+# If that folder is not on PATH, it asks on the terminal (/dev/tty: under
+# `curl | sh` standard input is the script) whether to add it, and with a yes
+# appends one marked block to the profile of the user's shell ($SHELL: zsh,
+# bash, fish). No terminal, no answer or no yes: nothing is written. The last
+# lines it prints are the numbered next steps.
 #
 # "Latest" is the release GitHub's /releases/latest redirects to
 # (…/releases/tag/v<version>): no API call, so no API rate limit.
@@ -32,10 +38,17 @@ usage() {
 	cat <<'EOF'
 Installs or upgrades Porter from GitHub Releases.
 
-Usage: install.sh [--version X] [--dir D]
+Usage: install.sh [--version X] [--dir D] [--yes | --no-modify-path]
 
   --version X   PORTER_VERSION       a release (2.0.0 or v2.0.0); default: the latest
   --dir D       PORTER_INSTALL_DIR   where `porter` goes; default: ~/.local/bin
+  --yes         PORTER_INSTALL_MODIFY_PATH=yes
+                                     add the folder to your shell's profile
+                                     without asking, if it is not on PATH
+  --no-modify-path
+                PORTER_INSTALL_MODIFY_PATH=no
+                                     never touch a profile; print the line instead
+                                     default: ask on the terminal; no terminal, no change
                 PORTER_DOWNLOAD_URL  the releases base URL, for mirrors and tests;
                                      default: https://github.com/MANikishin/porter/releases
 Flags win over the environment.
@@ -52,6 +65,68 @@ unit_quoted() {
 	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g' -e 's/\$/$$/g'
 }
 
+# The first line of the block this script adds to a shell profile.
+# shellcheck disable=SC2016
+PATH_MARK='# Added by the Porter installer: puts `porter` on your PATH.'
+
+# A line for a POSIX shell's profile that puts folder $1 first on PATH.
+# shellcheck disable=SC2016
+path_line() {
+	case $1 in
+	*[\"\$\`\\]*) printf "export PATH='%s':\"\$PATH\"" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+	*) printf 'export PATH="%s:$PATH"' "$1" ;;
+	esac
+}
+
+# $1 in fish's single quotes.
+fish_quoted() {
+	printf "'%s'" "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")"
+}
+
+# $1 with $HOME shown as ~.
+shown() {
+	case $1 in
+	"$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+# Whether profile $1 already puts folder $2 on PATH: our block, or a line
+# of the user's own that names the folder (as written, under $HOME or ~) and
+# PATH, and is not a comment.
+profile_adds() {
+	[ -f "$1" ] || return 1
+	grep -qF "$PATH_MARK" "$1" && return 0
+	set -- "$1" "$2"
+	# shellcheck disable=SC2088
+	case $2 in
+	"$HOME"/*) set -- "$1" "$2" "\$HOME/${2#"$HOME"/}" "\${HOME}/${2#"$HOME"/}" "~/${2#"$HOME"/}" ;;
+	esac
+	f=$1
+	shift
+	for form in "$@"; do
+		grep -F -- "$form" "$f" | grep -i path | grep -qv '^[[:space:]]*#' && return 0
+	done
+	return 1
+}
+
+# Asks on the terminal whether to change the PATH; true for yes. No terminal
+# or no answer (Ctrl-D) is a no; an empty answer is the default yes.
+ask_path() {
+	(true </dev/tty) 2>/dev/null || return 1
+	# shellcheck disable=SC2016
+	printf 'Add Porter to your PATH so you can type `porter`? [Y/n] ' >/dev/tty
+	answer=
+	read -r answer </dev/tty || {
+		printf '\n' >/dev/tty
+		return 1
+	}
+	case $answer in
+	'' | [Yy] | [Yy][Ee][Ss]) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
 # Whether the Porter entry `file` runs the binary `exe`.
 runs_binary() {
 	case $1 in
@@ -65,6 +140,7 @@ main() {
 	base=${base%/}
 	version=${PORTER_VERSION:-latest}
 	dir=${PORTER_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}
+	modify=${PORTER_INSTALL_MODIFY_PATH:-ask}
 
 	while [ $# -gt 0 ]; do
 		case $1 in
@@ -78,6 +154,14 @@ main() {
 			dir=$2
 			shift 2
 			;;
+		--yes)
+			modify=yes
+			shift
+			;;
+		--no-modify-path)
+			modify=no
+			shift
+			;;
 		-h | --help)
 			usage
 			exit 0
@@ -85,6 +169,11 @@ main() {
 		*) fail "unknown option: $1 (see --help)" ;;
 		esac
 	done
+
+	case $modify in
+	ask | yes | no) ;;
+	*) fail "PORTER_INSTALL_MODIFY_PATH must be yes or no, not '$modify'" ;;
+	esac
 
 	command -v curl >/dev/null 2>&1 || fail "curl is needed"
 	command -v tar >/dev/null 2>&1 || fail "tar is needed"
@@ -194,24 +283,102 @@ main() {
 			fi
 		done
 	fi
+	# The step about the daemon, kept for the end.
 	if [ -n "$ours" ]; then
 		say "a Porter service runs this binary ($ours): running \`porter daemon install --keep-env\` again"
 		"$dest" daemon install --keep-env ||
 			fail "the binary is installed, but \`$dest daemon install --keep-env\` failed; run it again"
+		daemon_step="Porter already runs in the background and was restarted on $version"
 	elif [ -n "$other" ]; then
 		say "a Porter service runs another binary ($other); left as it is"
-		say "to switch it to this one: $dest daemon install"
-	elif [ $upgrade = no ]; then
-		say "next: run \`porter daemon install\` once to start the daemon at login"
+		daemon_step="A Porter service runs another copy of porter ($other); to switch it to this one, run: porter daemon install"
+	else
+		daemon_step="Run: porter daemon install   (starts Porter now and at every login)"
 	fi
 
+	# PATH. The profile is the one a new terminal window of $SHELL reads.
+	profile=
+	kind=posix
+	case ${SHELL:-} in
+	*/zsh) profile=${ZDOTDIR:-$HOME}/.zshrc ;;
+	*/bash)
+		if [ "$os" = Darwin ]; then
+			# Terminal starts bash as a login shell, which reads the first of
+			# these that exists; a new .bash_profile would hide .profile.
+			profile=$HOME/.bash_profile
+			for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+				if [ -f "$f" ]; then
+					profile=$f
+					break
+				fi
+			done
+		else
+			profile=$HOME/.bashrc
+		fi
+		;;
+	*/fish)
+		profile=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/porter.fish
+		kind=fish
+		;;
+	esac
+	path_step=
+	path_line=
 	case ":$PATH:" in
 	*":$dir:"*) ;;
 	*)
-		say "$dir is not on your PATH; add this line to your shell's profile (~/.zshrc, ~/.bashrc):"
-		say "  export PATH=\"$dir:\$PATH\""
+		if [ -n "$profile" ] && profile_adds "$profile" "$dir"; then
+			say "$(shown "$profile") already adds $dir to your PATH"
+			path_step="Open a new terminal window (or run: source $(shown "$profile"))"
+		else
+			if [ -n "$profile" ] && [ "$modify" = ask ] && (true </dev/tty) 2>/dev/null; then
+				say "$dir is not on your PATH yet, so typing \`porter\` would not work"
+				if ask_path; then modify=yes; else modify=no; fi
+			fi
+			if [ -n "$profile" ] && [ "$modify" = yes ]; then
+				mkdir -p -- "$(dirname -- "$profile")" || fail "cannot create the folder of $profile"
+				# A blank line before the block, and one first if the file
+				# does not end with a newline.
+				# (fish's file of its own starts with the block).
+				gap='\n'
+				if [ ! -s "$profile" ]; then
+					[ $kind = posix ] || gap=
+				elif [ -n "$(tail -c 1 -- "$profile")" ]; then
+					gap='\n\n'
+				fi
+				{
+					if [ $kind = fish ]; then
+						q=$(fish_quoted "$dir")
+						# shellcheck disable=SC2016
+						printf "$gap"'%s\nif not contains -- %s $PATH\n    set -gx PATH %s $PATH\nend\n' "$PATH_MARK" "$q" "$q"
+					else
+						printf "$gap%s\n%s\n" "$PATH_MARK" "$(path_line "$dir")"
+					fi
+				} >>"$profile" || fail "cannot write to $profile"
+				say "added $dir to your PATH in $(shown "$profile")"
+				path_step="Open a new terminal window (or run: source $(shown "$profile"))"
+			elif [ $kind = fish ]; then
+				path_step="Add Porter to your PATH: run this line, then open a new terminal window:"
+				path_line="fish_add_path $(fish_quoted "$dir")"
+			else
+				where=$(shown "$profile")
+				[ -n "$profile" ] || where="your shell's profile"
+				path_step="Add Porter to your PATH: add this line to $where, then open a new terminal window:"
+				path_line=$(path_line "$dir")
+			fi
+		fi
 		;;
 	esac
+
+	# The next steps, the last lines printed.
+	printf '\nNext steps:\n'
+	n=1
+	if [ -n "$path_step" ]; then
+		printf '  %s. %s\n' $n "$path_step"
+		[ -z "$path_line" ] || printf '       %s\n' "$path_line"
+		n=$((n + 1))
+	fi
+	printf '  %s. %s\n' $n "$daemon_step"
+	printf '  %s. Open http://127.0.0.1:%s in your browser\n' $((n + 1)) "${PORTER_PORT:-7720}"
 }
 
 main "$@"

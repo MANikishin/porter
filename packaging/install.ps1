@@ -5,10 +5,15 @@
 #
 # Downloads porter-<version>-x86_64-pc-windows-msvc.zip and SHA256SUMS from
 # the release, checks the archive's SHA-256, and puts porter.exe into
-# %LOCALAPPDATA%\Programs\porter (no administrator rights, PATH not changed).
-# If the Porter logon task (`porter daemon install`) runs the binary being
-# replaced, the task is ended first and installed again afterwards, so it
-# runs the new one.
+# %LOCALAPPDATA%\Programs\porter (no administrator rights). If the Porter
+# logon task (`porter daemon install`) runs the binary being replaced, the
+# task is ended first and installed again afterwards, so it runs the new one.
+#
+# If that folder is not on the user's PATH, it asks (Read-Host) whether to
+# add it, and with a yes adds it to the user PATH (once, no administrator
+# rights) and to this session's, so `porter` works in this window at once.
+# A non-interactive session or no yes: nothing is changed. The last lines it
+# prints are the numbered next steps.
 #
 # The work runs in a script block (`& { … }`): under `iex` nothing it sets,
 # $ErrorActionPreference included, stays in the user's session, and a
@@ -17,6 +22,8 @@
 # Parameters (they win over the environment):
 #   -Version X     PORTER_VERSION       a release (2.0.0 or v2.0.0); default: the latest
 #   -InstallDir D  PORTER_INSTALL_DIR   where porter.exe goes
+#   -Yes           PORTER_INSTALL_MODIFY_PATH=yes   add the folder to PATH without asking
+#   -NoModifyPath  PORTER_INSTALL_MODIFY_PATH=no    never change PATH; print the line instead
 #                  PORTER_DOWNLOAD_URL  the releases base URL, for mirrors and tests;
 #                                       default: https://github.com/MANikishin/porter/releases
 #
@@ -25,7 +32,9 @@
 
 param(
     [string]$Version = $(if ($env:PORTER_VERSION) { $env:PORTER_VERSION } else { 'latest' }),
-    [string]$InstallDir = $(if ($env:PORTER_INSTALL_DIR) { $env:PORTER_INSTALL_DIR } else { '' })
+    [string]$InstallDir = $(if ($env:PORTER_INSTALL_DIR) { $env:PORTER_INSTALL_DIR } else { '' }),
+    [switch]$Yes,
+    [switch]$NoModifyPath
 )
 
 & {
@@ -67,6 +76,49 @@ param(
             Start-Sleep -Milliseconds 200
         }
     }
+
+    # The user's PATH as stored (REG_EXPAND_SZ: %USERPROFILE%\… entries stay
+    # unexpanded, which [Environment]::SetEnvironmentVariable would lose).
+    # The tests define both functions before running the script, so they
+    # never touch a real user PATH.
+    if (-not (Get-Command Get-PorterInstallUserPath -ErrorAction SilentlyContinue)) {
+        function Get-PorterInstallUserPath {
+            if ($IsWindows -eq $false) { return $null }
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+            if (-not $key) { return $null }
+            try { return $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } finally { $key.Dispose() }
+        }
+    }
+    if (-not (Get-Command Set-PorterInstallUserPath -ErrorAction SilentlyContinue)) {
+        function Set-PorterInstallUserPath([string]$Value) {
+            if ($IsWindows -eq $false) { Fail 'the user PATH can be changed on Windows only' }
+            $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+            try { $key.SetValue('Path', $Value, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Dispose() }
+            # Setting a user variable through .NET broadcasts WM_SETTINGCHANGE,
+            # so windows opened from now on see the new PATH.
+            [Environment]::SetEnvironmentVariable('PORTER_INSTALL_REFRESH', '1', 'User')
+            [Environment]::SetEnvironmentVariable('PORTER_INSTALL_REFRESH', $null, 'User')
+        }
+    }
+
+    # Whether the folder is one of the entries of a PATH value.
+    function Test-InPath([string]$PathValue, [string]$Dir) {
+        if (-not $PathValue) { return $false }
+        $want = $Dir.TrimEnd('\')
+        foreach ($entry in $PathValue -split ';') {
+            if ($entry -and ([Environment]::ExpandEnvironmentVariables($entry).TrimEnd('\') -eq $want)) { return $true }
+        }
+        return $false
+    }
+
+    $Modify = switch ($env:PORTER_INSTALL_MODIFY_PATH) {
+        { -not $_ } { 'ask' }
+        'yes' { 'yes' }
+        'no' { 'no' }
+        default { Fail "PORTER_INSTALL_MODIFY_PATH must be yes or no, not '$($env:PORTER_INSTALL_MODIFY_PATH)'" }
+    }
+    if ($Yes) { $Modify = 'yes' }
+    if ($NoModifyPath) { $Modify = 'no' }
 
     $Base = if ($env:PORTER_DOWNLOAD_URL) { $env:PORTER_DOWNLOAD_URL } else { 'https://github.com/MANikishin/porter/releases' }
     $Base = $Base.TrimEnd('/')
@@ -187,22 +239,60 @@ param(
             Say "installed $Dest ($Version)"
         }
 
+        # The step about the daemon, kept for the end.
         if ($ours) {
             Say 'the Porter task ran this binary: running `porter daemon install --keep-env` again'
             & $Dest daemon install --keep-env
             if ($LASTEXITCODE -ne 0) { Fail "the binary is installed, but ``$Dest daemon install --keep-env`` failed; run it again" }
+            $daemonStep = "Porter already runs in the background and was restarted on $Version"
         } elseif ($other) {
             Say "the Porter task $($other.TaskPath)$($other.TaskName) runs another binary; left as it is"
-            Say "to switch it to this one: & '$Dest' daemon install"
-        } elseif (-not $upgrade) {
-            Say 'next: run `porter daemon install` once to start the daemon at logon'
+            $daemonStep = "A Porter task runs another copy of porter ($($other.TaskPath)$($other.TaskName)); to switch it to this one, run: porter daemon install"
+        } else {
+            $daemonStep = 'Run: porter daemon install   (starts Porter now and at every logon)'
         }
 
-        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-        $onPath = @(($userPath, $env:Path) -join ';' -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -eq $InstallDir.TrimEnd('\')) }).Count -gt 0
-        if (-not $onPath) {
-            Say "$InstallDir is not on your PATH; to add it for your user, run:"
-            Say "  [Environment]::SetEnvironmentVariable('Path', `"$InstallDir;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+        # PATH: the user's, stored, and this session's.
+        $pathStep = $null
+        $userPath = Get-PorterInstallUserPath
+        if (Test-InPath $userPath $InstallDir) {
+            if (-not (Test-InPath $env:Path $InstallDir)) { $env:Path = "$InstallDir;$env:Path" }
+        } elseif (-not (Test-InPath $env:Path $InstallDir)) {
+            if ($Modify -eq 'ask') {
+                Say "$InstallDir is not on your PATH yet, so typing ``porter`` would not work"
+                # Read-Host throws in a non-interactive session and returns
+                # $null at the end of input: both are no answer, so no change.
+                $answer = $null
+                try { $answer = Read-Host 'Add Porter to your PATH so you can type `porter`? [Y/n]' } catch { $answer = $null }
+                $Modify = if ($null -ne $answer -and $answer.Trim() -match '^(|y|yes)$') { 'yes' } else { 'no' }
+            }
+            if ($Modify -eq 'yes') {
+                $new = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
+                Set-PorterInstallUserPath $new
+                $env:Path = "$InstallDir;$env:Path"
+                Say "added $InstallDir to your user PATH"
+            } else {
+                $quoted = $InstallDir -replace "'", "''"
+                $pathStep = @(
+                    'Add Porter to your PATH: run this line, then open a new PowerShell window:',
+                    "     [Environment]::SetEnvironmentVariable('Path', '$quoted;' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+                )
+            }
+        }
+
+        # The next steps, the last lines printed.
+        $port = if ($env:PORTER_PORT) { $env:PORTER_PORT } else { '7720' }
+        $steps = @()
+        if ($pathStep) { $steps += , $pathStep }
+        $steps += , @($daemonStep)
+        $steps += , @("Open http://127.0.0.1:$port in your browser")
+        Write-Host ''
+        Write-Host 'Next steps:'
+        $n = 1
+        foreach ($step in $steps) {
+            Write-Host "  $n. $($step[0])"
+            foreach ($more in @($step | Select-Object -Skip 1)) { Write-Host "  $more" }
+            $n++
         }
     } finally {
         Remove-Item -LiteralPath $Tmp -Recurse -Force -ErrorAction SilentlyContinue
