@@ -647,6 +647,40 @@ impl RegistryDoc {
         )
     }
 
+    /// Adds a service to a project's own `services` (`porter service`).
+    pub fn add_service_to_project(
+        &mut self,
+        project: &str,
+        service: Service,
+    ) -> Result<(), EditError> {
+        let expected = service.clone();
+        let expect = move |r: &mut Registry| {
+            model_project(r, project)?.services.push(expected);
+            Ok(())
+        };
+        self.transaction(
+            |doc| {
+                let tree = doc.tree()?;
+                let owner = doc.project(&tree, project)?;
+                let offset = doc.list_offset(&tree);
+                let flow = service_flow(&service);
+                let line = flow.clone();
+                let item = Item::New {
+                    block: Box::new(move |dash, _| format!("{}- {line}", " ".repeat(dash))),
+                    flow,
+                };
+                doc.append(
+                    owner,
+                    "services",
+                    item,
+                    &["blocks", "path", "title"],
+                    offset,
+                )
+            },
+            expect,
+        )
+    }
+
     /// Moves an open activity into the archive with `released` set
     /// (`porter release`). Its lines move as they are, comments included.
     pub fn archive_activity(

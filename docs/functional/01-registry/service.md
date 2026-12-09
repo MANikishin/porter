@@ -1,0 +1,99 @@
+# porter service
+
+**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §6 · **Updated:** 2026-12-09
+
+Tells Porter how one of a project's own servers starts, so the panel and `porter start` can start it. No hand edit of the registry file is needed.
+
+---
+
+## 1. Purpose
+
+`porter adopt` records the ports a project listens on as `reserved`: it sees the process on the port, not the command that started it. `porter add` describes services, but only an activity's booked ports. Before this command, making an adopted project startable from the panel meant editing the YAML by hand, which spec §6 says an agent should never need. The panel cannot do it either: it never accepts commands over HTTP (spec key decisions log).
+
+## 2. How to use it
+
+| Step | Action | Result |
+|---|---|---|
+| 1 | `porter adopt ~/code/demo-app` | `adopted demo-app: block(s) 7600; ports 7601 node`, then one hint line per port: `porter service demo-app/node -- <command>    (listening now: node node_modules/.bin/vite)` |
+| 2 | `porter service demo-app/node --id web --cwd ./web -- npm run dev` | `renamed demo-app/node to demo-app/web`, `demo-app/web on port 7601 now starts with npm run dev (in ./web)`, `start it: porter start demo-app/web` |
+| 3 | `porter service demo-app/db --port 7603 --container demo-db` | A new service: `added demo-app/db on port 7603: it starts the Docker container demo-db` |
+| 4 | `porter service demo-app/web --replace -- pnpm dev` | The command changed: `… now starts with pnpm dev; if it runs, the change takes effect at its next start` |
+| 5 | add `--json` (before `--`) | `{ "project", "service": { … as in porter list --json }, "outcome": "created" \| "described" \| "replaced", "renamed_from": "<key>" \| null, "warnings": [...] }` |
+
+The registry before and after step 2:
+
+```yaml
+    services:
+      - { port: 7601, id: node, kind: reserved }
+```
+
+```yaml
+    services:
+      - { port: 7601, id: web, kind: process, cmd: [npm, run, dev], cwd: ./web }
+```
+
+The target and its options are `porter add`'s: exactly one of `-- <command>...` (with `--cwd`), `--container NAME`, or `--compose FILE --service S`, plus `--title`, `--env K=V` (repeatable) and `--health /path`. Everything after `--` belongs to the command, `--json` and `--help` included.
+
+Exit codes: **0** written, **1** refused (nothing is written), **2** no registry.
+
+## 3. Rules
+
+| # | Rule | Held by |
+|---|---|---|
+| 1 | A `reserved` service is described in place: same port, same position in the list; `--port` may be left out or must equal its port | `crates/porter/src/registry/service.rs`, `a_reserved_service_is_described_in_place`; `crates/porter/tests/cli_registry.rs`, `service_describes_a_reserved_service_and_start_hint` |
+| 2 | An id the project does not have adds a service, which needs `--port`; the registry's rules apply (a port outside the project's blocks is refused) | `a_new_service_needs_a_port_and_joins_the_project`; `service_adds_a_new_project_service` |
+| 3 | A service that already says how it starts is written over only with `--replace`, which writes the whole description again; its title and `outside_block` stay unless given | `a_described_service_needs_replace`, `the_port_of_an_existing_service_stays` |
+| 4 | An existing service keeps its port: another `--port` is refused | `the_port_of_an_existing_service_stays`; `service_refuses_an_activity_service_and_a_moved_port` |
+| 5 | A service of an open activity is refused with the `porter add` line to use; `porter add <project>/<service>` is refused with the `porter service` line | `an_activity_service_belongs_to_add`; `crates/porter/src/cli/mod.rs`, `service_and_add_point_to_each_other`; `service_refuses_an_activity_service_and_a_moved_port` |
+| 6 | `--id NEW` renames only a `reserved` service that has no log (`<logs>/<project>/<service>.log`: the daemon never started it), to an id not used by the project's services or open activities | `id_renames_only_a_reserved_service_without_a_log`; `service_renames_a_reserved_service_once` |
+| 7 | Every refusal leaves the registry text as it was | the tests above compare the text before and after |
+| 8 | `porter adopt` writes no command: it prints the hint line per port, with the observed command line when this user can read it, and lists it under `"listening"` with `--json` | `crates/porter/tests/cli_registry.rs`, `adopt_finds_what_listens_in_the_folder_and_creates_the_registry` |
+
+## 4. Messages and what to do about them
+
+| Message | Means | What to do |
+|---|---|---|
+| "shop/api is not in the registry: give --port N (a free port of the project's blocks) to add it" | A new id without a port | `porter list shop` shows the blocks; pick a free port there |
+| "shop/web already starts with npm run dev; add --replace to write over it" | It is described already | Add `--replace` to change it; repeat every `--env` you want to keep |
+| "shop/api is on port 7721: leave out --port, or give 7721. To move it to another port, edit it in the panel" | `--port` differs from the service's | Leave out `--port` |
+| "shop/port-7722 is a service of the activity stand: describe it with porter add shop stand port-7722 …" | The id belongs to an activity | Use `porter add` |
+| "add takes <project> <activity> <service-id>, for an activity's booked port; for a project's own service use porter service shop/web" | `porter add` with a `project/service` key | Use `porter service` |
+| "--id renames only a reserved service: …" | The service is described already, and its logs use the name | Keep the id |
+| "--id renames only a service Porter has never started: … has a log under this name (…)" | The daemon started it under this id | Keep the id |
+| "--id renames a service of the registry, and shop/x is not there: …" | `--id` on a new service | Leave out `--id` and use the id you want |
+| "service id \"web\" already exists in shop (services and open activities share ids)" | The id is taken | Pick another id |
+| "give the service as <project>/<service>, as porter list shows it, not \"shop\"" | The key has no `/` | Write `project/service` |
+| "say how the service starts: -- <command>..., --container NAME, or --compose FILE --service S" | No target | Add one |
+
+## 5. How it is built
+
+- **Code:** `describe()` in `crates/porter/src/registry/service.rs` decides on the parsed registry and writes through `RegistryDoc::replace_service()` (a described or renamed service, at its place) or `RegistryDoc::add_service_to_project()` (a new one) in `crates/porter/src/registry/doc.rs`, inside `writer::edit`. The command in `crates/porter/src/cli/local.rs` (`service()`) checks for the log with `log_path()` of `crates/porter/src/daemon/supervisor.rs`, the path the daemon writes to. The parser in `crates/porter/src/cli/mod.rs` shares `service_spec()` with `porter add`. The adopt hint reads command lines once, in the CLI, with `command_lines()` in `crates/porter/src/daemon/discovery/process.rs`: the daemon's discovery never reads them. Messages: `crates/porter/src/strings.rs`, module `cli`; the help: module `help`.
+- **API / CLI:** `porter service <project>/<service> [--port N] [--id NEW] [--replace] [--title T] [--env K=V]... [--health /path] (--cwd DIR -- <command>... | --container NAME | --compose FILE --service S) [--json]`.
+- **Data:** a project's `services` in the registry.
+- **Place in C4:** `crates/porter/src/registry/service.rs` in `docs/architecture/c3-components.md`.
+
+## 6. Relations and boundaries
+
+- **Depends on:** the registry writer ([writes.md](writes.md)); `porter adopt` ([adopt.md](adopt.md)) for the reserved services it fills.
+- **Feeds:** `porter start` / `stop` / the panel ([live-commands.md](../02-daemon/live-commands.md)), which start what it describes.
+- **Out of scope:** an activity's services (`porter add`, [add.md](add.md)); moving a service to another port (the panel's edit sheet); removing a service.
+
+## Key decisions log
+
+| Decision | Choice |
+|---|---|
+| A command of its own | `porter service <project>/<service>`, not a second form of `porter add`: one key with a slash (as `start`, `stop`, `logs`) against add's three words, so the two never read alike, and each refusal names the other (author, 2026-12-09, POR-47 option 1) |
+| Adopt and the command line | adopt prints the observed command as a hint and never writes it: the process on the port is often not the command that was typed (`node …/vite` under `npm run dev`), its paths are pinned to a tool version, its arguments may hold secrets, its environment cannot be read (author, 2026-12-09) |
+| Hint: which process | The listener's own command line, not a guessed ancestor: climbing to "the command that was typed" stops at a shell or at the agent itself as often as at `npm run dev` (POR-47, 2026-12-09) |
+| `--id` | Now, for a `reserved` service without a log only: a described or started service has logs and a history under its id (author, 2026-12-09) |
+| `--replace` | Writes the whole description again, not a merge: one rule, the same as the first description (POR-47, 2026-12-09) |
+
+## Open questions
+
+- none
+
+## History
+
+| Date | Change |
+|---|---|
+| 2026-12-09 | Created (POR-47) |

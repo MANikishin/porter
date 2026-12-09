@@ -335,6 +335,17 @@ fn adopt_finds_what_listens_in_the_folder_and_creates_the_registry() {
         assert!(warnings.contains(&"port-in-avoid"), "{warnings:?}");
         let text = registry(&home);
         assert!(text.contains("first_block: 7600"), "{text}");
+        // The observed command, as a hint for `porter service` (POR-47).
+        let listening = &v["listening"][0];
+        assert_eq!(listening["port"], 7725);
+        let cmd: Vec<&str> = listening["cmd"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert!(cmd.contains(&"helper_listen"), "{cmd:?}");
+        assert!(!text.contains("helper_listen"), "never written: {text}");
         // Adopting the same folder again is refused.
         let (code, _, err) = porter(&home, &["adopt", folder.to_str().unwrap()]);
         assert_eq!(code, Some(1));
@@ -441,4 +452,176 @@ fn a_failed_adopt_creates_no_registry() {
     let (code, _, _) = porter(&home, &["adopt", home.join("missing").to_str().unwrap()]);
     assert_eq!(code, Some(1));
     assert!(!home.join("registry.yaml").exists());
+}
+
+// ── porter service (POR-47) ──────────────────────────────────────────────────
+
+#[test]
+fn service_describes_a_reserved_service_and_start_hint() {
+    let home = with_registry("service-describe");
+    let (code, out, err) = porter(
+        &home,
+        &[
+            "service", "shop/api", "--cwd", "./api", "--", "npm", "run", "api",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        out,
+        "shop/api on port 7721 now starts with npm run api (in ./api)\nstart it: porter start shop/api\n"
+    );
+    let text = registry(&home);
+    assert!(
+        text.contains("{ port: 7721, id: api, kind: process, cmd: [npm, run, api], cwd: ./api }"),
+        "{text}"
+    );
+    // Described now: a second call needs --replace.
+    let (code, _, err) = porter(&home, &["service", "shop/api", "--", "pnpm", "api"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        err,
+        "shop/api already starts with npm run api (in ./api); add --replace to write over it\n"
+    );
+    assert_eq!(registry(&home), text, "nothing written");
+    // `--json` before `--`: after it, it would be the command's.
+    let (code, out, err) = porter(
+        &home,
+        &[
+            "service",
+            "shop/api",
+            "--replace",
+            "--json",
+            "--",
+            "pnpm",
+            "api",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["outcome"], "replaced");
+    assert_eq!(v["service"]["cmd"], serde_json::json!(["pnpm", "api"]));
+    assert_eq!(v["service"]["cwd"], Value::Null);
+}
+
+#[test]
+fn service_adds_a_new_project_service() {
+    let home = with_registry("service-new");
+    let (code, _, err) = porter(&home, &["service", "shop/db", "--container", "shop-db"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        err.starts_with("shop/db is not in the registry: give --port N"),
+        "{err}"
+    );
+    let v = json(
+        &home,
+        &[
+            "service",
+            "shop/db",
+            "--port",
+            "7722",
+            "--container",
+            "shop-db",
+        ],
+    );
+    assert_eq!(v["outcome"], "created");
+    assert_eq!(v["service"]["key"], "shop/db");
+    assert_eq!(v["service"]["container"], "shop-db");
+    // A port outside the project's blocks breaks a rule: nothing written.
+    let before = registry(&home);
+    let (code, _, err) = porter(
+        &home,
+        &["service", "shop/x", "--port", "7735", "--", "npm", "start"],
+    );
+    assert_eq!(code, Some(1), "{err}");
+    assert_eq!(registry(&home), before);
+}
+
+#[test]
+fn service_renames_a_reserved_service_once() {
+    let home = with_registry("service-rename");
+    // A log under the id: the daemon has started it, so no rename.
+    std::fs::create_dir_all(home.join("logs/shop")).unwrap();
+    std::fs::write(home.join("logs/shop/api.log"), "").unwrap();
+    let before = registry(&home);
+    let (code, _, err) = porter(
+        &home,
+        &[
+            "service", "shop/api", "--id", "backend", "--", "npm", "run", "api",
+        ],
+    );
+    assert_eq!(code, Some(1));
+    assert!(
+        err.starts_with("--id renames only a service Porter has never started: shop/api has a log"),
+        "{err}"
+    );
+    assert_eq!(registry(&home), before);
+    std::fs::remove_file(home.join("logs/shop/api.log")).unwrap();
+    let (code, out, err) = porter(
+        &home,
+        &[
+            "service", "shop/api", "--id", "backend", "--", "npm", "run", "api",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        out.starts_with("renamed shop/api to shop/backend\n"),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("start it: porter start shop/backend\n"),
+        "{out}"
+    );
+    assert!(registry(&home).contains("id: backend"));
+    // Described now: no more renames.
+    let (code, _, err) = porter(
+        &home,
+        &[
+            "service",
+            "shop/backend",
+            "--replace",
+            "--id",
+            "api",
+            "--",
+            "x",
+        ],
+    );
+    assert_eq!(code, Some(1));
+    assert!(
+        err.starts_with("--id renames only a reserved service"),
+        "{err}"
+    );
+}
+
+#[test]
+fn service_refuses_an_activity_service_and_a_moved_port() {
+    let _live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let home = with_registry("service-refusals");
+    porter(&home, &["book", "shop", "stand", "--ports", "1"]);
+    let list = json(&home, &["list", "shop"]);
+    let port = list["projects"][0]["activities"][0]["services"][0]["port"]
+        .as_u64()
+        .unwrap();
+    let key = format!("shop/port-{port}");
+    let (code, _, err) = porter(&home, &["service", &key, "--", "x"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        err.starts_with(&format!(
+            "{key} is a service of the activity stand: describe it with porter add shop stand"
+        )),
+        "{err}"
+    );
+    let (code, _, err) = porter(&home, &["service", "shop/api", "--port", "7722", "--", "x"]);
+    assert_eq!(code, Some(1));
+    assert!(err.starts_with("shop/api is on port 7721"), "{err}");
+    let (code, _, err) = porter(&home, &["add", "shop/api", "--port", "7721", "--", "x"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("use porter service shop/api"), "{err}");
+}
+
+#[test]
+fn service_without_a_registry_exits_2() {
+    let home = home("service-no-registry");
+    let (code, _, err) = porter(&home, &["service", "shop/api", "--", "x"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains(HINT), "{err}");
 }

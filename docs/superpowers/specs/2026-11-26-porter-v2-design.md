@@ -210,6 +210,7 @@ Human-readable output by default; `--json` for agents on every command that prin
 | `porter list [project]` | projects, services, activities with their ports (from the registry only) |
 | `porter book <project> <activity> --ports N [--title]` | books ports (5.4) |
 | `porter add <project> <activity> <service-spec>` | adds a service with a command to an open activity on one of its ports |
+| `porter service <project>/<service> <service-spec> [--port N] [--id NEW] [--replace]` | says how one of a project's own services starts: fills a `reserved` service in place (what `adopt` records), or adds a new one on a port of the project's blocks; `--replace` writes over a described one; `--id` renames a reserved service Porter never started (log row "Project services from the CLI") |
 | `porter release <project> <activity>` | moves the activity into `archive`; refuses if any of its ports is listening right now, whoever holds it (the same check as `book`; stop it first). This works without the daemon and covers Docker and foreign processes alike (call) |
 | `porter history <port> \| --project P \| --since DATE` | searches `archive` and `notes` of all projects |
 | `porter adopt <path>` | registers an existing project with the ports it listens on now |
@@ -222,7 +223,7 @@ Human-readable output by default; `--json` for agents on every command that prin
 | `porter daemon install --keep-env` | as `install`, but `PORTER_HOME` / `PORTER_REGISTRY` / `PORTER_PORT` this shell leaves unset are taken from the entry already installed (what the install scripts run after an upgrade; a Windows task carries none) |
 | `porter ui` | opens `http://127.0.0.1:7720` in the browser |
 
-`porter add` exists so an agent never needs to hand-edit YAML to describe how a stand is started. With `book` → `add` → `start` → `release`, an agent's whole cycle goes through the CLI.
+`porter add` (an activity's ports) and `porter service` (a project's own services) exist so an agent never needs to hand-edit YAML to describe how a service is started. With `book` → `add` → `start` → `release`, an agent's whole cycle goes through the CLI.
 
 ## 7. Daemon
 
@@ -495,6 +496,7 @@ Within B, Go was considered against Rust. Both give one binary. Rust was chosen 
 | Where release archives are built | Linux (x64, arm64) and Windows x64 by `.github/workflows/release.yml` on ubuntu and windows runners into a draft GitHub Release; the two macOS archives and the final `SHA256SUMS` on a Mac (`scripts/release/publish-macos.sh`), because a macOS runner minute costs ×10 (CI cost rule). The version is `crates/porter/Cargo.toml`'s; a tag must equal `v<version>`, never override it. Archive names, contents and `SHA256SUMS` are a contract shared with the install scripts and the Homebrew formula (`docs/release.md`) (T17a, 2026-12-07) |
 | Rust toolchain pinned for releases | `rust-toolchain.toml` pins one stable version (1.100.0) for local builds, CI and every release archive; the Docker build uses `rust:<that version>`, the workflows read the channel from the file. Replaces the coordinator's no-pin call of earlier the same day: the review of T17a found one release would ship the output of two compilers (the Mac's stable and Docker's `rust:1`). Raising it is one commit that changes the file and passes the full matrix (T17a review, coordinator, 2026-12-07) |
 | Per-command help | Every command has its own help (`porter <command> --help`, `-h`, `porter help <command>`): one-line purpose, usage, arguments and options one line each, examples, its exit codes; `porter --help` keeps one line per command. A mistake in a known command prints that command's help, an unknown command the list. `-h` / `--help` anywhere before `--` asks for help, even after another mistake on the line; after `--` it is the command's of `porter add`, and as an option's value (`--title --help`) it is that value. The text lives in `crates/porter/src/strings.rs` (module `help`), and every example in it is parsed by the real parser in a test. For non-technical users and their agents, who learn a command from its help (POR-48, author 2026-12-09) |
+| Project services from the CLI | `porter service <project>/<service>` describes a project's own service with `porter add`'s target and options: a `reserved` one in place (same port and position), a new one with `--port` under the registry's rules, a described one only with `--replace` (the whole description again). A command of its own, not a second form of `add`: a `project/service` key as in `start`/`stop`/`logs` against add's three words, each refusal naming the other. `--id` renames only a reserved service without a log. `porter adopt` stays reserved-only and prints the listener's command line as a hint, never writes it (the process on the port is often not the command typed; pinned paths, secrets in arguments, an environment it cannot read). The panel still takes no commands over HTTP (POR-47, author, 2026-12-09) |
 
 ## 15. Open questions
 

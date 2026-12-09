@@ -10,7 +10,7 @@ The tree describes Porter v2 (the Rust binary, spec [2026-11-26-porter-v2-design
 
 | Block | Features | Status |
 |---|---|---|
-| [01 Registry](01-registry/README.md) | `check`, `list`, writes and hand edits, `book`, `add`, `release`, `history`, `adopt`, `migrate` | in progress |
+| [01 Registry](01-registry/README.md) | `check`, `list`, writes and hand edits, `book`, `add`, `service`, `release`, `history`, `adopt`, `migrate` | in progress |
 | [02 Daemon](02-daemon/README.md) | `daemon run`, registry edits from the panel, `status`, `start`, `stop`, `logs`, `ui`, `daemon install` / `uninstall` | in progress |
 | [03 Agent](03-agent/README.md) | the agent skill `skills/porter/SKILL.md`, command help | done |
 | [04 Install](04-install/README.md) | install scripts, the Homebrew formula | in progress |

@@ -11,4 +11,5 @@ pub mod migrate;
 pub mod model;
 pub mod parse;
 pub mod rules;
+pub mod service;
 pub mod writer;

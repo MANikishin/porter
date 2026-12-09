@@ -1,6 +1,6 @@
 # porter add
 
-**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §6 · **Updated:** 2026-11-27
+**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §6 · **Updated:** 2026-12-09
 
 Describes how a booked port is started, so nobody has to hand-edit YAML.
 
@@ -43,7 +43,8 @@ Exit codes: **0** added, **1** refused, **2** no registry.
 | "added shop/stand-web on port 41002 to activity stand" | Done | `porter start shop/stand-web` (planned) |
 | "port N is not booked by activity A; its ports: …. Book more with porter book" | The port is not the activity's | Use one of the listed ports, or book more |
 | "port N already belongs to service S of this activity" | Already described | Another port, or edit the registry by hand |
-| "add needs how the service starts: -- <command>..., --container NAME, or --compose FILE --service S" | No target given | Add one |
+| "say how the service starts: -- <command>..., --container NAME, or --compose FILE --service S" | No target given | Add one |
+| "add takes <project> <activity> <service-id>, for an activity's booked port; for a project's own service use porter service shop/web" | A `project/service` key | Use `porter service` ([service.md](service.md)) |
 | "--cwd goes with a command (-- <command>...), not with docker" | `--cwd` with a container | Drop `--cwd` |
 | "--env \"…\": write KEY=VALUE" | An `--env` without `=` or without a key | Fix it |
 | "warning  env-secret  env key \"…\" looks like a secret: …" (exit 0) | The service was added; its env key looks like a secret | Move the value to the project's `.env` |
@@ -86,3 +87,4 @@ Exit codes: **0** added, **1** refused, **2** no registry.
 | 2026-12-07 | Checked at the T17b re-review: `strings.rs` gained only the `service` messages `kept_port_invalid` and `unreadable_env`; nothing of this feature changed |
 | 2026-12-09 | Checked at POR-48: `strings.rs` gained module `help` (each command's help; the usage is built from it), `cli/mod.rs` gained `help_request()` and `Command::Help` names a command; an argument error of this command now prints this command's help instead of the list of every command ([command-help.md](../03-agent/command-help.md)). This command's messages and behaviour are unchanged |
 | 2026-12-09 | Checked at the POR-48 review: `cli/mod.rs` now takes long options from `VALUE_OPTIONS` and `FLAG_OPTIONS` (`--lines` joined the first, `-n` stays its short form) and treats a bundle such as `-fh` as help again; this command parses and prints as before ([command-help.md](../03-agent/command-help.md)) |
+| 2026-12-09 | POR-47: `porter service` ([service.md](service.md)) shares `service_spec()` of `crates/porter/src/cli/mod.rs`, which now takes the port from its caller and refuses port 0; the no-target and one-target messages name no command ("say how the service starts: …", "give only one of …"); `porter add <project>/<service>` points to `porter service` |

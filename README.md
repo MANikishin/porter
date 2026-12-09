@@ -236,10 +236,11 @@ Register this project in Porter, the port manager on my computer.
 2. Start this project's dev servers the way it usually runs, then run
    `porter adopt .` in the project folder. Skip this if `porter list` already
    shows the project.
-3. `adopt` only reserves the ports. For each server, write into the registry
-   how it starts (command, folder, port), so I can start and stop it from the
-   Porter panel. After editing the registry, run `porter check` and fix
-   anything it reports. Never touch ports the registry shows for other projects.
+3. `adopt` only reserves the ports. For each server, run `porter service`
+   (`porter service --help` explains it) with the command this project is
+   started with, so I can start and stop it from the Porter panel. Give each
+   server a clear name with `--id` (web, api, db). Never edit the registry
+   file by hand, and never touch ports the registry shows for other projects.
 4. From now on, follow the Porter skill: every port comes from Porter. Never
    pick a port yourself and never use a tool's default port (3000, 5173, 8000…).
 
@@ -263,11 +264,21 @@ The first time, it creates the registry. It prints the ports it found, for examp
 
 ```
 adopted my-app: block(s) 7600; ports 7601 node
+next, say how each one starts, with the command you use to start it (Porter sees only the process on the port):
+  porter service my-app/node -- <command>    (listening now: node node_modules/.bin/vite)
 ```
 
 A *block* is the range of 10 ports the project now owns, here 7600–7609. If nothing was running, it prints `nothing listens in the folder right now` and still gives the project a block for later.
 
-**3. Check the registry:**
+**3. Say how each server starts.** Porter wrote down the ports, not how to start the servers. For each line it suggested, run it with the command you type to start that server, for example:
+
+```bash
+porter service my-app/node --id web -- npm run dev
+```
+
+Replace `npm run dev` with your own command. `--id web` renames `node` (the name of the process Porter saw) to a name you will recognise. Porter answers `my-app/web on port 7601 now starts with npm run dev`. A server that was not running: add it with a free port of your block, `porter service my-app/api --port 7602 -- npm run api`. To change a command later, add `--replace`.
+
+**4. Check the registry:**
 
 ```bash
 porter check
@@ -275,9 +286,7 @@ porter check
 
 It prints `OK: 1 project, 1 service`. A `warning` line is information only. An `error` line names the line of the file to fix.
 
-**4. Look at the panel** (http://127.0.0.1:7720): the project now has its own group with its ports.
-
-`adopt` writes down the ports, not how to start the servers. To start and stop them from the panel, add each server's command to the registry: see [Write the registry by hand](#write-the-registry-by-hand), or ask your agent (step 3 of the prompt above).
+**5. Look at the panel** (http://127.0.0.1:7720): the project now has its own group, and each server you described has a start and a stop button. `porter start my-app/web` does the same in the terminal.
 
 **Install the agent skill by hand** (optional). For Claude Code, on macOS or Linux:
 

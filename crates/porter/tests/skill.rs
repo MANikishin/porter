@@ -49,6 +49,8 @@ const PLACEHOLDERS: &[(&str, &str)] = &[
     ("<file>", "compose.yaml"),
     ("<container>", "shop-db"),
     ("<compose-service>", "db"),
+    ("<new-id>", "app"),
+    ("<cwd>", "./web"),
 ];
 
 fn skill_path() -> PathBuf {

@@ -96,6 +96,17 @@ pub enum Command {
         json: bool,
     },
     Ui,
+    /// `porter service <project>/<service> …` (POR-47).
+    Service {
+        project: String,
+        id: String,
+        port: Option<u16>,
+        new_id: Option<String>,
+        replace: bool,
+        /// Its `port` is 0 until the registry gives it one.
+        service: Service,
+        json: bool,
+    },
 }
 
 /// What one command line holds, before the command picks from it.
@@ -106,6 +117,8 @@ struct Parts {
     follow: bool,
     /// `--keep-env` (`porter daemon install`).
     keep_env: bool,
+    /// `--replace` (`porter service`).
+    replace: bool,
     positional: Vec<String>,
     options: BTreeMap<String, Vec<String>>,
     /// Everything after `--`.
@@ -142,6 +155,9 @@ impl Parts {
         if self.keep_env {
             return Err(msg::unknown_long("keep-env"));
         }
+        if self.replace {
+            return Err(msg::unknown_long("replace"));
+        }
         if let Some(name) = self.options.keys().next() {
             return Err(msg::unknown_long(name));
         }
@@ -153,7 +169,7 @@ impl Parts {
 }
 
 /// Long options that take no value. `-f` is `--follow`, `-h` is `--help`.
-const FLAG_OPTIONS: &[&str] = &["json", "follow", "keep-env", "help"];
+const FLAG_OPTIONS: &[&str] = &["json", "follow", "keep-env", "replace", "help"];
 
 /// Long options that take a value. `-n N` is `--lines N`.
 const VALUE_OPTIONS: &[&str] = &[
@@ -212,6 +228,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, S
                 "json" => parts.json = true,
                 "follow" => parts.follow = true,
                 "keep-env" => parts.keep_env = true,
+                "replace" => parts.replace = true,
                 "help" => return help_topic(&name),
                 other => unreachable!("flag --{other} has no field"),
             },
@@ -269,14 +286,45 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, S
             }
         }
         "add" => {
+            // `porter add shop/web`: a project's own service.
+            if let Some(key) = parts.positional.first().filter(|k| k.contains('/')) {
+                return Err(msg::add_takes_an_activity(key));
+            }
             let [project, activity, id]: [String; 3] = parts
                 .positionals(&["project", "activity", "service-id"])?
                 .try_into()
                 .expect("three");
-            let service = service_spec(&mut parts, id)?;
+            let port = parts
+                .one("port")?
+                .ok_or_else(|| msg::missing_option("--port"))?;
+            let service = service_spec(&mut parts, id, Some(port))?;
             Command::Add {
                 project,
                 activity,
+                service,
+                json,
+            }
+        }
+        "service" => {
+            let [key]: [String; 1] = parts
+                .positionals(&["project/service"])?
+                .try_into()
+                .expect("one");
+            let Some((project, id)) = key
+                .split_once('/')
+                .filter(|(p, s)| !p.is_empty() && !s.is_empty() && !s.contains('/'))
+            else {
+                return Err(msg::not_a_service_key(&key));
+            };
+            let (project, id) = (project.to_string(), id.to_string());
+            let port = parts.one("port")?;
+            let service = service_spec(&mut parts, id.clone(), port)?;
+            Command::Service {
+                project,
+                port: (service.port != 0).then_some(service.port),
+                id,
+                new_id: parts.one("id")?,
+                replace: std::mem::take(&mut parts.replace),
                 service,
                 json,
             }
@@ -456,13 +504,18 @@ fn is_date(s: &str) -> bool {
     b.len() == 10 && b[4] == b'-' && b[7] == b'-' && s.parse::<jiff::civil::Date>().is_ok()
 }
 
-/// `porter add`'s service: `--port`, one of `-- <cmd>…`, `--container`,
+/// The service of `porter add` and `porter service`: `port` (the value of
+/// `--port`, 0 when there is none), one of `-- <cmd>…`, `--container`,
 /// `--compose` with `--service`, and the optional fields.
-fn service_spec(parts: &mut Parts, id: String) -> Result<Service, String> {
-    let port = parts
-        .one("port")?
-        .ok_or_else(|| msg::missing_option("--port"))?;
-    let port = port.parse::<u16>().map_err(|_| msg::not_a_port(&port))?;
+fn service_spec(parts: &mut Parts, id: String, port: Option<String>) -> Result<Service, String> {
+    let port = match port {
+        Some(port) => port
+            .parse::<u16>()
+            .ok()
+            .filter(|p| *p != 0)
+            .ok_or_else(|| msg::not_a_port(&port))?,
+        None => 0,
+    };
     let title = parts.one("title")?;
     let cwd = parts.one("cwd")?;
     let health = parts.one("health")?.map(|http| Health { http });
@@ -488,8 +541,8 @@ fn service_spec(parts: &mut Parts, id: String) -> Result<Service, String> {
             ServiceKind::Docker(DockerTarget::Compose { file, service })
         }
         (true, None, Some(_), None) => return Err(msg::missing_option("--service")),
-        (true, None, None, None) => return Err(msg::ADD_NEEDS_TARGET.into()),
-        _ => return Err(msg::ADD_ONE_TARGET.into()),
+        (true, None, None, None) => return Err(msg::NEEDS_TARGET.into()),
+        _ => return Err(msg::ONE_TARGET.into()),
     };
     if cwd.is_some() && !matches!(kind, ServiceKind::Process { .. }) {
         return Err(msg::CWD_ONLY_PROCESS.into());
@@ -600,6 +653,28 @@ pub fn run(
             json,
         } => remote::logs(&key, lines, follow, json, out, err),
         Command::Ui => remote::ui(out, err),
+        Command::Service {
+            project,
+            id,
+            port,
+            new_id,
+            replace,
+            service,
+            json,
+        } => local::service(
+            crate::registry::service::Request {
+                project,
+                id,
+                port,
+                new_id,
+                replace,
+                service,
+                has_log: false,
+            },
+            json,
+            out,
+            err,
+        ),
     }
 }
 
@@ -1080,6 +1155,101 @@ mod tests {
                 "{form:?}"
             );
         }
+    }
+
+    #[test]
+    fn parses_service() {
+        let Ok(Command::Service {
+            project,
+            id,
+            port,
+            new_id,
+            replace,
+            service,
+            json,
+        }) = parse_args(args(&[
+            "service",
+            "shop/node",
+            "--id",
+            "web",
+            "--replace",
+            "--cwd",
+            "./web",
+            "--json",
+            "--",
+            "npm",
+            "run",
+            "dev",
+            "--help",
+        ]))
+        else {
+            panic!()
+        };
+        assert_eq!((project.as_str(), id.as_str()), ("shop", "node"));
+        assert_eq!(
+            (port, new_id.as_deref(), replace, json),
+            (None, Some("web"), true, true)
+        );
+        assert_eq!(
+            service.kind,
+            ServiceKind::Process {
+                cmd: vec!["npm".into(), "run".into(), "dev".into(), "--help".into()],
+                cwd: Some("./web".into())
+            }
+        );
+        let Ok(Command::Service { port, service, .. }) = parse_args(args(&[
+            "service",
+            "shop/db",
+            "--port",
+            "7603",
+            "--container",
+            "shop-db",
+        ])) else {
+            panic!()
+        };
+        assert_eq!(port, Some(7603));
+        assert_eq!(
+            service.kind,
+            ServiceKind::Docker(DockerTarget::Container("shop-db".into()))
+        );
+    }
+
+    #[test]
+    fn service_and_add_point_to_each_other() {
+        for bad in ["shop", "shop/", "/web", "shop/web/x"] {
+            assert_eq!(
+                parse_args(args(&["service", bad, "--", "x"])),
+                Err(msg::not_a_service_key(bad)),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            parse_args(args(&["service", "shop/web"])),
+            Err(msg::NEEDS_TARGET.into())
+        );
+        assert_eq!(
+            parse_args(args(&["service", "shop/web", "--port", "0", "--", "x"])),
+            Err(msg::not_a_port("0"))
+        );
+        assert_eq!(
+            parse_args(args(&["add", "shop/web", "--port", "7601", "--", "x"])),
+            Err(msg::add_takes_an_activity("shop/web"))
+        );
+        // `--replace` and `--id` belong to `service` (and `--id` to adopt).
+        assert_eq!(
+            parse_args(args(&[
+                "add",
+                "shop",
+                "stand",
+                "web",
+                "--port",
+                "1",
+                "--replace",
+                "--",
+                "x"
+            ])),
+            Err(msg::unknown_long("replace"))
+        );
     }
 
     #[test]

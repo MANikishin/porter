@@ -93,7 +93,7 @@ Known limits (each refused or reported, never written silently):
 
 ## Booking
 
-An activity's ports are its services. `porter book` writes one placeholder per booked port, `{ port: N, id: port-N, kind: reserved }` (`placeholder_id()`, `is_placeholder()` in `crates/porter/src/registry/book.rs`); `porter add` replaces a placeholder, at its place in the list, by the real service (`RegistryDoc::replace_service()`); `porter release` archives the activity with whatever it holds, placeholders included.
+An activity's ports are its services. `porter book` writes one placeholder per booked port, `{ port: N, id: port-N, kind: reserved }` (`placeholder_id()`, `is_placeholder()` in `crates/porter/src/registry/book.rs`); `porter add` replaces a placeholder, at its place in the list, by the real service (`RegistryDoc::replace_service()`); `porter release` archives the activity with whatever it holds, placeholders included. A project's own `reserved` services (what `porter adopt` records, named after their process) are filled the same way by `porter service` (`describe()` in `crates/porter/src/registry/service.rs`), which may also rename one while it has no log at the path the daemon writes, `log_path()` of `crates/porter/src/daemon/supervisor.rs`.
 
 | Step of `book()` | Rule |
 |---|---|

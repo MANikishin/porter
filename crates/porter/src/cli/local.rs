@@ -505,6 +505,97 @@ pub fn add(
     ExitCode::Ok
 }
 
+/// How `s` starts, in a line: the command and its folder, or the container.
+fn how_it_starts(s: &Service) -> String {
+    match &s.kind {
+        ServiceKind::Process { cmd, cwd } => msg::starts_with(&cmd.join(" "), cwd.as_deref()),
+        ServiceKind::Docker(DockerTarget::Container(name)) => msg::starts_container(name),
+        ServiceKind::Docker(DockerTarget::Compose { file, service }) => {
+            msg::starts_compose(service, file)
+        }
+        ServiceKind::Reserved => msg::STARTS_NOTHING.into(),
+    }
+}
+
+/// `porter service <project>/<service> … (-- <cmd>… | --container | --compose --service)`:
+/// how one of a project's own services starts (POR-47).
+pub fn service(
+    mut req: crate::registry::service::Request,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> ExitCode {
+    use crate::registry::service::{describe, Outcome, ServiceError};
+
+    let paths = match paths(err) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    let key = ServiceKey::new(&req.project, &req.id);
+    let log = crate::daemon::supervisor::log_path(&paths.logs, &key.0);
+    req.has_log = log.exists();
+    let (project, id) = (req.project.clone(), req.id.clone());
+    let before = current_warnings(&paths);
+    let result = writer::edit(&paths, |doc| Ok(describe(doc, req.clone())));
+    let done = match result {
+        Ok(Ok(done)) => done,
+        Ok(Err(e)) => {
+            let text = match &e {
+                ServiceError::NoProject(p) => rmsg::edit_no_project(p),
+                ServiceError::InActivity { activity } => {
+                    msg::service_in_activity(&key.0, &project, activity, &id)
+                }
+                ServiceError::NeedsPort => msg::service_needs_port(&key.0),
+                ServiceError::PortDiffers { port } => msg::service_port_differs(&key.0, *port),
+                ServiceError::Described(current) => {
+                    msg::service_described(&key.0, &how_it_starts(current))
+                }
+                ServiceError::RenameMissing => msg::rename_missing(&key.0),
+                ServiceError::RenameDescribed => msg::rename_described(&key.0),
+                ServiceError::RenameHasLog => msg::rename_has_log(&key.0, log.display()),
+                ServiceError::IdTaken(taken) => rmsg::service_id_duplicate(taken, &project),
+                ServiceError::Edit(e) => return edit_error(e, err),
+            };
+            let _ = writeln!(err, "{text}");
+            return ExitCode::User;
+        }
+        Err(e) => return write_failed(e, &paths, err),
+    };
+    let warnings = new_warnings(&before, &paths);
+    let outcome = match done.outcome {
+        Outcome::Created => "created",
+        Outcome::Described => "described",
+        Outcome::Replaced => "replaced",
+    };
+    let new_key = ServiceKey::new(&project, &done.service.id);
+    if json {
+        print_json(
+            out,
+            &json!({
+                "project": project,
+                "service": service_json(&project, &done.service),
+                "outcome": outcome,
+                "renamed_from": done.renamed_from.as_ref().map(|old| ServiceKey::new(&project, old).0),
+                "warnings": warnings_json(&warnings),
+            }),
+        );
+    } else {
+        if done.renamed_from.is_some() {
+            let _ = writeln!(out, "{}", msg::renamed(&key.0, &new_key.0));
+        }
+        let how = how_it_starts(&done.service);
+        let line = match done.outcome {
+            Outcome::Created => msg::service_created(&new_key.0, done.service.port, &how),
+            Outcome::Described => msg::service_now(&new_key.0, done.service.port, &how),
+            Outcome::Replaced => msg::service_replaced(&new_key.0, done.service.port, &how),
+        };
+        let _ = writeln!(out, "{line}");
+        print_warnings(out, &warnings);
+        let _ = writeln!(out, "{}", msg::start_it(&new_key.0));
+    }
+    ExitCode::Ok
+}
+
 /// `porter release <project> <activity>`.
 pub fn release(
     project: &str,
@@ -681,16 +772,17 @@ pub fn adopt(
             err,
         );
     }
-    let found = match listening_in(&known, &folder, home.as_deref()) {
+    let listening = match listening_in(&known, &folder, home.as_deref()) {
         Ok(found) => found
             .into_iter()
-            .filter(|f| !skip.contains(&f.port))
+            .filter(|(f, _)| !skip.contains(&f.port))
             .collect::<Vec<_>>(),
         Err(e) => {
             let _ = writeln!(err, "{}", msg::discovery_failed(&e));
             return ExitCode::User;
         }
     };
+    let found: Vec<Found> = listening.iter().map(|(f, _)| f.clone()).collect();
     let before = current_warnings(&paths);
     let created = match writer::create(&paths, &adopt::new_registry_text()) {
         Ok(created) => created,
@@ -720,10 +812,30 @@ pub fn adopt(
         }
     };
     let warnings = new_warnings(&before, &paths);
+    // What listens on each adopted port, as observed: a hint for
+    // `porter service`, never written (POR-47: the process on the port is
+    // often not the command that was typed, `node …/vite` for `npm run dev`).
+    let pids: Vec<u32> = listening.iter().map(|(_, pid)| *pid).collect();
+    let lines = crate::daemon::discovery::process::command_lines(&pids);
+    let observed: Vec<(&Service, Option<&Vec<String>>)> = project
+        .services
+        .iter()
+        .map(|s| {
+            let pid = listening
+                .iter()
+                .find(|(f, _)| f.port == s.port)
+                .map(|(_, p)| p);
+            (s, pid.and_then(|p| lines.get(p)))
+        })
+        .collect();
     if json {
+        let listening: Vec<Value> = observed
+            .iter()
+            .map(|(s, cmd)| json!({ "key": ServiceKey::new(&project.id, &s.id).0, "port": s.port, "cmd": cmd }))
+            .collect();
         print_json(
             out,
-            &json!({ "project": project_json(&project), "created_registry": created, "warnings": warnings_json(&warnings) }),
+            &json!({ "project": project_json(&project), "created_registry": created, "listening": listening, "warnings": warnings_json(&warnings) }),
         );
     } else {
         if created {
@@ -740,6 +852,14 @@ pub fn adopt(
             msg::adopted(&project.id, &join(&project.blocks), &ports.join(", "))
         );
         print_warnings(out, &warnings);
+        if !observed.is_empty() {
+            let _ = writeln!(out, "{}", msg::ADOPT_NEXT);
+            for (s, cmd) in &observed {
+                let key = ServiceKey::new(&project.id, &s.id);
+                let now = cmd.map(|c| c.join(" "));
+                let _ = writeln!(out, "{}", msg::adopt_hint(&key.0, now.as_deref()));
+            }
+        }
     }
     ExitCode::Ok
 }
@@ -845,7 +965,7 @@ fn listening_in(
     known: &Known,
     folder: &std::path::Path,
     home: Option<&std::path::Path>,
-) -> Result<Vec<Found>, String> {
+) -> Result<Vec<(Found, u32)>, String> {
     use crate::daemon::classify::{classify, Class};
     use crate::daemon::discovery::Discovery;
 
@@ -865,10 +985,13 @@ fn listening_in(
             continue;
         };
         if classify(process, &projects, system_paths, &home) == Class::Project(NEW.to_string()) {
-            found.push(Found {
-                port: l.port,
-                name: process.name.clone(),
-            });
+            found.push((
+                Found {
+                    port: l.port,
+                    name: process.name.clone(),
+                },
+                l.pid,
+            ));
         }
     }
     Ok(found)

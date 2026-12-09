@@ -297,8 +297,8 @@ fn bad_arguments_exit_1() {
 
 /// Every command `porter --help` lists.
 const COMMANDS: &[&str] = &[
-    "check", "list", "book", "add", "release", "history", "adopt", "migrate", "status", "start",
-    "stop", "logs", "ui", "daemon",
+    "check", "list", "book", "add", "service", "release", "history", "adopt", "migrate", "status",
+    "start", "stop", "logs", "ui", "daemon",
 ];
 
 #[test]
