@@ -244,6 +244,7 @@ describe('install.sh', () => {
     expect(fs.statSync(m.dest).mode & 0o111).not.toBe(0)
     expect(r.out).toContain(`installed ${m.dest} (${LATEST})`)
     expect(r.out, 'no terminal: nothing is asked').not.toContain('[Y/n]')
+    expect(r.out, 'nor said about asking').not.toContain('is not on your PATH yet')
     expect(nextSteps(r.out)).toEqual([
       '  1. Add Porter to your PATH: add this line to ~/.zshrc, then open a new terminal window:',
       `       export PATH="${m.dir}:$PATH"`,
