@@ -53,7 +53,7 @@ Another port or folder: `PORTER_PORT=7726 porter daemon run`, `PORTER_HOME=/srv/
 
 | Message | Means | What to do |
 |---|---|---|
-| "porter 2.0.0 started on 127.0.0.1:7720", later "SIGTERM received: stopping" (or SIGINT, Ctrl+C, Ctrl+Break) and "stopped; services it started keep running" (also in `daemon.log`) | The daemon started, and later stopped | — |
+| "porter 2.1.0 started on 127.0.0.1:7720", later "SIGTERM received: stopping" (or SIGINT, Ctrl+C, Ctrl+Break) and "stopped; services it started keep running" (also in `daemon.log`) | The daemon started, and later stopped | — |
 | "left the console window it was started with; it runs in the background" (Windows) | The daemon was started with a console of its own (a logon task, or a double-click) and closed it | — |
 | "panic: …" in `daemon.log` | A bug crashed the daemon; the service manager restarts it | Open an issue with that line |
 | "port 7720 is held by node (PID 4242): stop it or set PORTER_PORT" | Something else, often a v0.1 daemon or a second copy, listens on the port | Stop that process, or run on another port with `PORTER_PORT` |

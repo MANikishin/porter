@@ -41,6 +41,6 @@ body:
     id: env
     attributes:
       label: Environment
-      placeholder: macOS 15.2 / Ubuntu 24.04 / Windows 11, porter 2.0.0, Docker 27 (or "no Docker")
+      placeholder: macOS 15.2 / Ubuntu 24.04 / Windows 11, porter 2.1.0, Docker 27 (or "no Docker")
     validations:
       required: true
