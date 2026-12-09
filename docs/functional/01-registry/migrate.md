@@ -1,6 +1,6 @@
 # porter migrate
 
-**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §5.6, §5.7 and §12 · **Updated:** 2026-12-05
+**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §5.6, §5.7 and §12 · **Updated:** 2026-12-09
 
 Turns a Porter v0.1 registry (format version 1) into a new v2 registry, once, and leaves the old file where it is.
 
@@ -38,7 +38,7 @@ Exit codes: **0** written; **1** the v1 file is not a valid v1 registry, the res
 | 7 | An existing file at the registry path is never replaced, not even one that appears while migrate runs: the file is written by the one writer, under `registry.lock`, so migrate waits for another writer (a first `porter adopt`) and then refuses the registry it made; and the file is published with a hard link, which refuses a target made without the lock (by hand, by an editor, under another `PORTER_HOME` with the same `PORTER_REGISTRY`) after the last check | `migrate_refuses_existing_target`, `migrate_waits_for_the_lock_and_refuses_a_registry_made_meanwhile`; the publish: `crates/porter/tests/writer.rs` `create_never_replaces_a_file_made_after_the_check` |
 | 7a | The new file appears whole: a complete temp file published as the registry, none left behind; a registry path that cannot be written is exit 1 with that path | `migrate_leaves_no_temp_file`, `migrate_names_the_registry_it_cannot_write` |
 | 7b | migrate needs a usable `PORTER_HOME`, as every writer does, because `registry.lock` lives there also when `PORTER_REGISTRY` points elsewhere; a `PORTER_HOME` that cannot hold it is exit 1 naming the lock file | `migrate_names_the_lock_when_porter_home_is_unusable` |
-| 8 | Exit codes 0 / 1 / 2 as above; no argument is a usage error | `migrate_exit_codes`, `migrate_json_reports_what_it_wrote` |
+| 8 | Exit codes 0 / 1 / 2 as above; no argument prints "migrate needs the v1 registry file: porter migrate <v1-file>" and the help of `migrate` (POR-48), exit 1 | `migrate_exit_codes`, `migrate_json_reports_what_it_wrote` |
 | 9 | The e2e fixture registry becomes `tests/fixtures/e2e-registry.v2.yaml`, byte for byte | `migrate_e2e_fixture` |
 
 ## 4. Messages and what to do about them
@@ -102,3 +102,5 @@ Exit codes: **0** written; **1** the v1 file is not a valid v1 registry, the res
 | 2026-12-07 | Re-checked at T17c and its two reviews (`strings.rs` gained or reworded only `service` messages each time): the regenerated `tests/fixtures/e2e-registry.v2.yaml` changed only its `$schema` comment line to the public schema URL; `strings.rs` gained only `service` messages |
 | 2026-12-07 | Checked at T17b: `strings.rs` gained only the `service` message `kept_env` and the `--keep-env` line of the usage; nothing of this feature changed |
 | 2026-12-07 | Checked at the T17b re-review: `strings.rs` gained only the `service` messages `kept_port_invalid` and `unreadable_env`; nothing of this feature changed |
+| 2026-12-09 | POR-48: without its file `migrate` prints its own help after the message, not the list of every command ([command-help.md](../03-agent/command-help.md)); the rest is unchanged |
+| 2026-12-09 | Checked at the POR-48 review: `cli/mod.rs` now takes long options from `VALUE_OPTIONS` and `FLAG_OPTIONS` (`--lines` joined the first, `-n` stays its short form) and treats a bundle such as `-fh` as help again; the help of `migrate` names the target the same way as section 2 (Porter's home or PORTER_REGISTRY); `migrate` is unchanged |

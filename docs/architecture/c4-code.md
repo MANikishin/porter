@@ -192,12 +192,12 @@ The daemon port is `PORTER_PORT` or 7720; an empty `PORTER_PORT` counts as unset
 
 ## Exit codes
 
-`ExitCode` in `crates/porter/src/lib.rs` (spec §6):
+`ExitCode` in `crates/porter/src/lib.rs` (spec §6). `porter --help` lists all of them; each command's help (`crates/porter/src/strings.rs`, module `help`) names the ones that command returns:
 
 | Code | Variant | Meaning |
 |---|---|---|
 | 0 | `Ok` | Success |
-| 1 | `User` | Validation or user error |
+| 1 | `User` | Validation or user error; also `porter logs -f` when the daemon ends the stream |
 | 2 | `NoRegistry` | The registry file was not found |
 | 3 | `NoDaemon` | The command needs the daemon and it is not running |
 | 4 | `PortTaken` | `porter daemon run` only: its port is held by another process; a service manager must not restart on it |

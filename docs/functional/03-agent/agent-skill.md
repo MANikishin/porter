@@ -85,3 +85,5 @@ The skill quotes the CLI's messages an agent meets on the way; their meaning is 
 | 2026-12-05 | Checked at the POR-36 review: `crates/porter/tests/daemon.rs` gained a third re-adoption test and a guard; rule 5's `start_and_stop_see_a_service_added_a_moment_ago` is unchanged |
 | 2026-12-07 | Checked at the T17c review: `crates/porter/tests/live.rs` only gave `porter` a home of its own; the skill's commands and their tests are unchanged |
 | 2026-12-07 | Checked at T17b: `cli/mod.rs` gained `--keep-env` for `porter daemon install`, which the skill does not use; `crates/porter/tests/skill.rs` passes unchanged |
+| 2026-12-09 | Checked at POR-48: `cli/mod.rs` parses `--help` before the rest ([command-help.md](command-help.md)); the skill's commands parse as before, and its introduction points an agent to `porter book --help` |
+| 2026-12-09 | Checked at the POR-48 review: `cli/mod.rs` takes long options from `VALUE_OPTIONS` and `FLAG_OPTIONS`; every command of the skill parses as before (`crates/porter/tests/skill.rs`) |
