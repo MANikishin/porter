@@ -120,14 +120,65 @@ pub mod help {
                     "an environment variable for the service; repeat for more. Keep secrets in the project's .env: every agent reads the registry",
                 ),
                 ("--health /path", "an HTTP path that answers while the service is healthy"),
+                (
+                    "--outside-block REASON",
+                    "why the port is outside the project's blocks; the registry requires it for such a port",
+                ),
                 JSON,
             ],
-            note: "Give exactly one of a command, --container or --compose.",
+            note: "Give exactly one of a command, --container or --compose. A project's own services are described with porter service.",
             examples: &[
                 "porter add shop client-stand web --port 7602 --cwd ./web -- npm run dev",
                 "porter add shop client-stand db --port 7603 --container shop-db",
             ],
             exit: "0 added, 1 refused, 2 no registry",
+        },
+        Topic {
+            name: "service",
+            summary: "describe how one of a project's own services starts",
+            usage: &[
+                "porter service <project>/<service> [options] -- <command>...",
+                "porter service <project>/<service> [options] --container NAME",
+                "porter service <project>/<service> [options] --compose FILE --service S",
+            ],
+            arguments: &[(
+                "<project>/<service>",
+                "the service, as porter list shows it; a new id adds a service",
+            )],
+            options: &[
+                ("--port N", "the port of a new service, in the project's blocks; an existing service keeps its port"),
+                (
+                    "-- <command>...",
+                    "the command that starts the service; every word after -- is the command's, its own --help and --json too",
+                ),
+                ("--cwd DIR", "the folder the command runs in (only with a command)"),
+                ("--container NAME", "a Docker container, instead of a command"),
+                ("--compose FILE", "a Docker compose file, instead of a command; needs --service"),
+                ("--service S", "the service in that compose file"),
+                ("--replace", "write over a service that already says how it starts"),
+                (
+                    "--id NEW",
+                    "a new id, for a reserved service Porter has never started (porter adopt names them after the process: node, node-7601)",
+                ),
+                ("--title T", "a readable name (an existing service keeps its own when this is left out)"),
+                (
+                    "--env K=V",
+                    "an environment variable for the service; repeat for more. Keep secrets in the project's .env: every agent reads the registry",
+                ),
+                ("--health /path", "an HTTP path that answers while the service is healthy"),
+                (
+                    "--outside-block REASON",
+                    "why the port is outside the project's blocks; the registry requires it for such a port",
+                ),
+                JSON,
+            ],
+            note: "For the ports porter adopt reserved: it turns a reserved service into one the panel and porter start can start. Give exactly one of a command, --container or --compose. --replace writes the whole description again: repeat every --env, --health and --cwd you want to keep (the title and --outside-block stay unless given). An activity's services are described with porter add.",
+            examples: &[
+                "porter service demo-app/node --id web --cwd ./web -- npm run dev",
+                "porter service demo-app/db --port 7603 --container demo-db",
+                "porter service demo-app/web --replace -- pnpm dev",
+            ],
+            exit: "0 written, 1 refused (nothing written), 2 no registry",
         },
         Topic {
             name: "release",
@@ -406,6 +457,9 @@ pub mod registry {
         "Porter's port registry. Edit it by hand or with porter; `porter check` validates it.";
     pub const AVOID_PORTER: &str = "Porter itself";
     pub const AVOID_AIRPLAY: &str = "macOS ControlCenter (AirPlay)";
+    pub fn anchor_used_elsewhere(name: &str) -> String {
+        format!("the entry defines the anchor &{name}, which other entries use (*{name}); replacing it would break them. Write their values out instead of *{name}")
+    }
     pub const EDIT_THROUGH_ALIAS: &str =
         "the value is shared through a YAML alias (*name), so changing it would change other entries too";
     pub const EDIT_NOT_INTENDED: &str =
@@ -478,7 +532,7 @@ pub mod registry {
         format!("port {port} is already booked by {owner}")
     }
     pub fn port_outside_block(port: u16, project: &str) -> String {
-        format!("port {port} is outside the blocks of {project}: add outside_block with the reason")
+        format!("port {port} is outside the blocks of {project}: give the reason in outside_block (--outside-block REASON with porter add or porter service)")
     }
     pub fn port_in_foreign_block(port: u16, range: &str, project: &str) -> String {
         format!("port {port} is inside block {range} of project {project}: that is someone else's booking")
@@ -627,9 +681,86 @@ pub mod cli {
     pub fn bad_env(value: &str) -> String {
         format!("--env \"{value}\": write KEY=VALUE")
     }
-    pub const ADD_NEEDS_TARGET: &str =
-        "add needs how the service starts: -- <command>..., --container NAME, or --compose FILE --service S";
-    pub const ADD_ONE_TARGET: &str = "add takes one of -- <command>..., --container, --compose";
+    pub fn starts_with(cmd: &str, cwd: Option<&str>) -> String {
+        match cwd {
+            Some(cwd) => format!("starts with {cmd} (in {cwd})"),
+            None => format!("starts with {cmd}"),
+        }
+    }
+    pub fn starts_container(name: &str) -> String {
+        format!("starts the Docker container {name}")
+    }
+    pub fn starts_compose(service: &str, file: &str) -> String {
+        format!("starts compose service {service} of {file}")
+    }
+    pub const STARTS_NOTHING: &str = "is only reserved";
+    pub fn service_created(key: &str, port: u16, how: &str) -> String {
+        format!("added {key} on port {port}: it {how}")
+    }
+    pub fn service_now(key: &str, port: u16, how: &str) -> String {
+        format!("{key} on port {port} now {how}")
+    }
+    pub fn service_replaced(key: &str, port: u16, how: &str) -> String {
+        format!(
+            "{key} on port {port} now {how}; if it runs, the change takes effect at its next start"
+        )
+    }
+    pub fn renamed(old: &str, new: &str) -> String {
+        format!("renamed {old} to {new}")
+    }
+    pub fn start_it(key: &str) -> String {
+        format!("start it: porter start {key}")
+    }
+    pub fn service_in_activity(key: &str, project: &str, activity: &str, id: &str) -> String {
+        format!("{key} is a service of the activity {activity}: describe it with porter add {project} {activity} {id} …")
+    }
+    pub fn service_needs_port(key: &str) -> String {
+        format!("{key} is not in the registry: give --port N (a free port of the project's blocks) to add it")
+    }
+    pub fn service_port_differs(key: &str, port: u16) -> String {
+        format!("{key} is on port {port}: leave out --port, or give {port}. To move it to another port, edit it in the panel")
+    }
+    pub fn service_described(key: &str, how: &str) -> String {
+        format!("{key} already {how}; add --replace to write over it")
+    }
+    pub fn rename_missing(key: &str) -> String {
+        format!("--id renames a service of the registry, and {key} is not there: leave out --id and give the id you want")
+    }
+    pub fn rename_described(key: &str) -> String {
+        format!("--id renames only a reserved service: {key} already says how it starts, and its logs use the name")
+    }
+    pub fn rename_has_log(key: &str, log: impl Display) -> String {
+        format!("--id renames only a service Porter has never started: {key} has a log under this name ({log})")
+    }
+    /// Before `adopt_hint` lines.
+    pub const ADOPT_NEXT: &str = "next, say how each one starts, with the command you use to start it (Porter sees only the process on the port):";
+    pub fn adopt_hint(key: &str, listening_now: Option<&str>) -> String {
+        match listening_now {
+            Some(cmd) => format!("  porter service {key} -- <command>    (listening now: {cmd})"),
+            None => format!("  porter service {key} -- <command>"),
+        }
+    }
+    pub fn id_has_log(key: &str, log: impl Display) -> String {
+        format!("{key} has a log from an earlier service with this id ({log}); the new one would take it over. Pick another id, or delete that log first")
+    }
+    pub fn port_booked_by(port: u16, holder: &str, activity: Option<&str>) -> String {
+        match activity {
+            Some(activity) => format!("port {port} is already booked by {holder} (activity {activity}); pick a free port of the project's blocks"),
+            None => format!("port {port} is already booked by {holder}; pick a free port of the project's blocks"),
+        }
+    }
+    pub fn not_an_id(value: &str) -> String {
+        format!("{value:?} is not an id: lowercase letters, digits and dashes, starting with a letter or a digit")
+    }
+    pub fn add_takes_an_activity(key: &str) -> String {
+        format!("add takes <project> <activity> <service-id>, for an activity's booked port; for a project's own service use porter service {key}")
+    }
+    pub fn not_a_service_key(value: &str) -> String {
+        format!("give the service as <project>/<service>, as porter list shows it, not {value:?}")
+    }
+    pub const NEEDS_TARGET: &str =
+        "say how the service starts: -- <command>..., --container NAME, or --compose FILE --service S";
+    pub const ONE_TARGET: &str = "give only one of -- <command>..., --container, --compose";
     pub const CWD_ONLY_PROCESS: &str =
         "--cwd goes with a command (-- <command>...), not with docker";
 

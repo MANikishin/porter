@@ -213,9 +213,20 @@ pub fn book(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddError {
     NoProject(String),
-    NoActivity { project: String, activity: String },
-    PortOutsideActivity { port: u16, ports: Vec<u16> },
-    PortInUse { port: u16, service: String },
+    NoActivity {
+        project: String,
+        activity: String,
+    },
+    PortOutsideActivity {
+        port: u16,
+        ports: Vec<u16>,
+    },
+    PortInUse {
+        port: u16,
+        service: String,
+    },
+    /// A log exists under the new service's id: an earlier service had it.
+    IdHasLog(String),
     Edit(EditError),
 }
 
@@ -227,12 +238,14 @@ impl From<EditError> for AddError {
 
 /// `porter add`: puts `service` on one of the activity's booked ports, in
 /// place of that port's placeholder. A port the activity does not hold, or
-/// one already given to a real service, is refused.
+/// one already given to a real service, is refused, and so is an id that
+/// already has a log (`id_has_log`): the new service would inherit it.
 pub fn add_service(
     doc: &mut RegistryDoc,
     project: &str,
     activity: &str,
     service: Service,
+    id_has_log: bool,
 ) -> Result<(), AddError> {
     let reg = doc
         .registry()
@@ -263,6 +276,9 @@ pub fn add_service(
             port: service.port,
             service: current.id.clone(),
         });
+    }
+    if id_has_log {
+        return Err(AddError::IdHasLog(service.id));
     }
     let key = super::model::ServiceKey::new(project, &current.id);
     doc.replace_service(&key, service)?;

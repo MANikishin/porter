@@ -13,7 +13,7 @@ What Porter gives coding agents: one skill file that teaches an agent to take po
 
 ## How the block relates to the others
 
-The skill adds no behaviour of its own: every step it teaches is a command of [01 Registry](../01-registry/README.md) (`list`, `book`, `add`, `release`, `history`, `adopt`, `check`) or of [02 Daemon](../02-daemon/README.md) (`start`, `stop`, `status`, `logs`). Those documents describe what the commands do; the skill describes when an agent runs them.
+The skill adds no behaviour of its own: every step it teaches is a command of [01 Registry](../01-registry/README.md) (`list`, `book`, `add`, `service`, `release`, `history`, `adopt`, `check`) or of [02 Daemon](../02-daemon/README.md) (`start`, `stop`, `status`, `logs`). Those documents describe what the commands do; the skill describes when an agent runs them.
 
 ## Rules shared by the block
 

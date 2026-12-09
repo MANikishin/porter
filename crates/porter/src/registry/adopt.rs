@@ -69,7 +69,8 @@ pub fn slug(text: &str) -> Option<String> {
     is_id(&out).then_some(out)
 }
 
-fn is_id(s: &str) -> bool {
+/// A valid project or service id (`^[a-z0-9][a-z0-9-]*$`).
+pub fn is_id(s: &str) -> bool {
     let mut chars = s.chars();
     chars
         .next()

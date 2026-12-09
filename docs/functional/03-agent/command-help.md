@@ -25,7 +25,7 @@ Help goes to stdout and exits 0. `--json` does not change it: help is always tex
 
 | # | Rule | Held by |
 |---|---|---|
-| 1 | Each of the 14 commands answers `--help`, `-h` and `porter help <command>` with the same text, exit 0, nothing on stderr; it starts with `porter <command> — `, holds `usage: porter <command>`, examples and exit codes, and is unlike every other command's | `crates/porter/tests/cli.rs`, `every_command_prints_help_of_its_own`; `crates/porter/src/cli/mod.rs`, `every_command_has_help_of_its_own` |
+| 1 | Each of the 15 commands answers `--help`, `-h` and `porter help <command>` with the same text, exit 0, nothing on stderr; it starts with `porter <command> — `, holds `usage: porter <command>`, examples and exit codes, and is unlike every other command's | `crates/porter/tests/cli.rs`, `every_command_prints_help_of_its_own`; `crates/porter/src/cli/mod.rs`, `every_command_has_help_of_its_own` |
 | 2 | `porter --help` names every command as `porter <command>` and says how to get one command's help | `every_command_prints_help_of_its_own` |
 | 3 | `-h` / `--help` anywhere before `--` asks for the command's help, also after another mistake on the line (`porter book --frobnicate --help`) | `help_anywhere_before_the_double_dash_is_the_commands` |
 | 4 | After `--` it belongs to the command of `porter add`; as an option's value (`--title --help`) it is that value | `help_that_is_a_value_or_after_the_double_dash_is_not_help`; `crates/porter/tests/cli.rs`, `help_after_the_double_dash_belongs_to_the_command` |
@@ -73,3 +73,5 @@ Help goes to stdout and exits 0. `--json` does not change it: help is always tex
 |---|---|
 | 2026-12-09 | Created: per-command help (POR-48) |
 | 2026-12-09 | POR-48 review: the option test checks each command's own rows (rule 8), `-fh` and `porter help help` (rule 9); the help of `check` and `migrate` names Porter's home, of `logs -f` the exit when the daemon stops |
+| 2026-12-09 | POR-47: the help of `service` (15 commands); every option test covers `--replace` and `service`'s `--id` |
+| 2026-12-09 | POR-47 review: `--outside-block` rows in the help of `add` and `service`, held by rule 8; the `--replace` note names `--env`, `--health` and `--cwd` |

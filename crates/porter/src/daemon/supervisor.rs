@@ -769,7 +769,7 @@ fn running(pid: u32, start_time: u64) -> bool {
 }
 
 /// `<logs>/<project>/<service>.log`.
-fn log_path(logs: &Path, key: &str) -> PathBuf {
+pub fn log_path(logs: &Path, key: &str) -> PathBuf {
     let (project, service) = key.split_once('/').unwrap_or(("_", key));
     logs.join(project).join(format!("{service}.log"))
 }

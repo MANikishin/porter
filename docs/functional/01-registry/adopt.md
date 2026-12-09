@@ -1,6 +1,6 @@
 # porter adopt
 
-**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §5.5 and §6 · **Updated:** 2026-11-27
+**Block:** 01 Registry · **Status:** done · **Spec:** [2026-11-26-porter-v2-design.md](../../superpowers/specs/2026-11-26-porter-v2-design.md), §5.5 and §6 · **Updated:** 2026-12-09
 
 Registers a project you already have, with the ports it uses right now — and creates the registry on the very first run.
 
@@ -16,8 +16,8 @@ Existing projects run on ports chosen long ago, often tool defaults (3000, 5173)
 |---|---|---|
 | 1 | Start the project as usual | It listens on its ports |
 | 2 | `porter adopt ~/code/demo-app` | `adopted demo-app: block(s) 3000, 5170; ports 3000 node, 5173 vite` |
-| 3 | `porter add` is for activities; describe permanent services by hand | — |
-| 4 | add `--json` | `{ "project": { … as in porter list --json }, "created_registry": true\|false, "warnings": [...] }` |
+| 3 | read the hint lines it prints after the result: `porter service demo-app/node -- <command>    (listening now: node node_modules/.bin/vite)`, one per port | Run `porter service` for each, with the command the project is started with ([service.md](service.md)) |
+| 4 | add `--json` | `{ "project": { … as in porter list --json }, "created_registry": true\|false, "listening": [ { "key", "port", "cmd": [...] \| null } ], "warnings": [...] }`; `cmd` is the command line of the process on the port with what may be a secret replaced by `***` ([service.md](service.md), rule 8), `null` when this user cannot read it |
 
 Options: `--id` (default: the folder name as a slug, `Demo App` → `demo-app`), `--title` (default: the folder name), `--skip-port N` (repeatable: a port found in the folder that is not to be adopted). The path is stored as `~/…` when it is under your home folder. A folder is "already registered" when its real path (links and `..` resolved) is a project's, however either is spelled.
 
@@ -37,13 +37,15 @@ Exit codes: **0** adopted, **1** refused, **2** never (the registry is created).
 | 5a | A port found in the folder that another project holds (in its block or by a service) is refused with a hint; `--skip-port` leaves it out | `adopt_refuses_ports_booked_by_another_project`; unit test `adopt_takes_repeated_skip_ports` |
 | 5b | A refused adopt on a first run creates no registry | `a_failed_adopt_creates_no_registry` |
 | 6 | The new registry starts at 7600 and avoids 7720–7729, 5000, 7000 | `new_registry_starts_outside_the_ephemeral_range_and_avoids_porter` |
+| 7 | The hint names each adopted service and the observed command line, which is never written into the registry (POR-47) | `crates/porter/tests/cli_registry.rs` `adopt_finds_what_listens_in_the_folder_and_creates_the_registry` |
 
 ## 4. Messages and what to do about them
 
 | Message | Means | What to do |
 |---|---|---|
 | "created the registry …" | First run | Nothing |
-| "adopted ID: block(s) …; ports …" / "…; nothing listens in the folder right now" | Done | Describe the services by hand when needed |
+| "adopted ID: block(s) …; ports …" / "…; nothing listens in the folder right now" | Done | Say how each service starts with `porter service` |
+| "next, say how each one starts, with the command you use to start it (Porter sees only the process on the port):" and "  porter service ID/SERVICE -- <command>    (listening now: …)" | The hint: the services are only reserved | Run the line with the command you use (often `npm run dev`, not the `node …` it saw); `--id` gives a better name |
 | "warning  port-in-avoid  …" | A port in use is on the avoid list | Nothing required |
 | "… is already registered as project …" | The folder is known | `porter list` |
 | "project id \"…\" is taken; give another with --id" / "\"…\" is not a usable project id …" | Id problem | `--id` |
@@ -93,3 +95,5 @@ Exit codes: **0** adopted, **1** refused, **2** never (the registry is created).
 | 2026-12-07 | Checked at the T17b re-review: `strings.rs` gained only the `service` messages `kept_port_invalid` and `unreadable_env`; nothing of this feature changed |
 | 2026-12-09 | Checked at POR-48: `strings.rs` gained module `help` (each command's help; the usage is built from it), `cli/mod.rs` gained `help_request()` and `Command::Help` names a command; an argument error of this command now prints this command's help instead of the list of every command ([command-help.md](../03-agent/command-help.md)). This command's messages and behaviour are unchanged |
 | 2026-12-09 | Checked at the POR-48 review: `cli/mod.rs` now takes long options from `VALUE_OPTIONS` and `FLAG_OPTIONS` (`--lines` joined the first, `-n` stays its short form) and treats a bundle such as `-fh` as help again; this command parses and prints as before ([command-help.md](../03-agent/command-help.md)) |
+| 2026-12-09 | POR-47: adopt prints a `porter service` hint line per port with the observed command line (`--json`: `"listening"`), read once by `command_lines()` in `crates/porter/src/daemon/discovery/process.rs`; step 3 and the messages point to [service.md](service.md); the registry it writes is unchanged |
+| 2026-12-09 | POR-47 review: the hint and `"listening"` mask secrets (`mask_secrets()` in `crates/porter/src/cli/local.rs`) |

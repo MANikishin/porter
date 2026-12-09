@@ -39,6 +39,31 @@ impl ProcessReader for SysProcesses {
     }
 }
 
+/// The command lines (argv) of `pids`, for the hint `porter adopt` prints.
+/// A process whose command line this user cannot read is left out. The
+/// daemon never reads command lines: only this one-shot call does.
+pub(crate) fn command_lines(pids: &[u32]) -> std::collections::BTreeMap<u32, Vec<String>> {
+    let Ok(mut sys) = new_system() else {
+        return Default::default();
+    };
+    let list: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
+    let kind = ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_cmd(UpdateKind::Always);
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&list), true, kind);
+    list.iter()
+        .filter_map(|pid| {
+            let cmd: Vec<String> = sys
+                .process(*pid)?
+                .cmd()
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            (!cmd.is_empty()).then_some((pid.as_u32(), cmd))
+        })
+        .collect()
+}
+
 pub(crate) fn new_system() -> io::Result<System> {
     System::new().map_err(|e| io::Error::other(format!("cannot read processes: {e}")))
 }

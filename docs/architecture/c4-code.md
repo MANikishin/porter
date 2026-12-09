@@ -84,6 +84,7 @@ Every operation runs as a transaction and states its intended change to the mode
 Known limits (each refused or reported, never written silently):
 
 - **Anchors and tags** on an edited value are kept (`&t Web` → `&t New`). If other entries refer to that value through an alias (`*t`), the change would show up there too: the model check sees it and the edit is refused with `EditError::Unsupported` ("the value is shared through a YAML alias …"), never as an internal error. Aliases themselves are never edited.
+- **A replaced entry that defines an anchor** other entries use (`title: &t Node` here, `title: *t` there) is not replaced: `replace_service()` finds the alias outside the entry (`anchor_used_outside()`) and refuses with `Unsupported`, naming the anchor, before it touches the text; removing the entry would leave `*t` dangling, which only showed as an internal error before (POR-47 review).
 - **Comment ownership is a rule, not knowledge:** a comment directly above an item at its dash column belongs to it, a deeper one below it too; anything else stays where it is.
 - **Appending to a multi-line flow list** adds `, item` after the last item on its line; the list stays valid but is not re-wrapped.
 - **An empty flow mapping** (`- {}`) cannot gain keys: `EditError::Unsupported`.
@@ -93,7 +94,7 @@ Known limits (each refused or reported, never written silently):
 
 ## Booking
 
-An activity's ports are its services. `porter book` writes one placeholder per booked port, `{ port: N, id: port-N, kind: reserved }` (`placeholder_id()`, `is_placeholder()` in `crates/porter/src/registry/book.rs`); `porter add` replaces a placeholder, at its place in the list, by the real service (`RegistryDoc::replace_service()`); `porter release` archives the activity with whatever it holds, placeholders included.
+An activity's ports are its services. `porter book` writes one placeholder per booked port, `{ port: N, id: port-N, kind: reserved }` (`placeholder_id()`, `is_placeholder()` in `crates/porter/src/registry/book.rs`); `porter add` replaces a placeholder, at its place in the list, by the real service (`RegistryDoc::replace_service()`); `porter release` archives the activity with whatever it holds, placeholders included. A project's own `reserved` services (what `porter adopt` records, named after their process) are filled the same way by `porter service` (`describe()` in `crates/porter/src/registry/service.rs`), which may also rename one while it has no log at the path the daemon writes, `log_path()` of `crates/porter/src/daemon/supervisor.rs`.
 
 | Step of `book()` | Rule |
 |---|---|

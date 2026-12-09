@@ -136,6 +136,46 @@ fn trim_end_blank(text: &str, start: usize, end: usize) -> usize {
             .len()
 }
 
+/// The first anchor defined inside `range` (`&name`) that an alias outside
+/// it uses (`*name`): replacing the range would leave that alias dangling.
+fn anchor_used_outside(text: &str, range: std::ops::Range<usize>) -> Option<String> {
+    // Byte offsets of the aliases, from the parser (characters → bytes).
+    let bytes: Vec<usize> = text
+        .char_indices()
+        .map(|(b, _)| b)
+        .chain([text.len()])
+        .collect();
+    let aliases: Vec<String> = Parser::new_from_str(text)
+        .filter_map(|e| match e {
+            Ok((Event::Alias(_), span)) => {
+                let at = bytes[span.start.index().min(bytes.len() - 1)];
+                (!range.contains(&at)).then(|| alias_name(&text[at..]))
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let inside = &text[range];
+    aliases.into_iter().find(|name| {
+        let anchor = format!("&{name}");
+        inside.match_indices(&anchor).any(|(i, _)| {
+            let before = inside[..i].chars().next_back();
+            let after = inside[i + anchor.len()..].chars().next();
+            before.is_none_or(|c| c.is_whitespace() || "[{,:-".contains(c))
+                && after.is_none_or(|c| c.is_whitespace() || ",]}".contains(c))
+        })
+    })
+}
+
+/// `name` of an alias token `*name` at the start of `text`.
+fn alias_name(text: &str) -> Option<String> {
+    let rest = text.strip_prefix('*')?;
+    let end = rest
+        .find(|c: char| c.is_whitespace() || ",[]{}".contains(c))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| rest[..end].to_string())
+}
+
 /// Whether the text uses YAML aliases (`*name`).
 fn has_aliases(text: &str) -> bool {
     Parser::new_from_str(text).any(|e| matches!(e, Ok((Event::Alias(_), _))))
@@ -647,6 +687,40 @@ impl RegistryDoc {
         )
     }
 
+    /// Adds a service to a project's own `services` (`porter service`).
+    pub fn add_service_to_project(
+        &mut self,
+        project: &str,
+        service: Service,
+    ) -> Result<(), EditError> {
+        let expected = service.clone();
+        let expect = move |r: &mut Registry| {
+            model_project(r, project)?.services.push(expected);
+            Ok(())
+        };
+        self.transaction(
+            |doc| {
+                let tree = doc.tree()?;
+                let owner = doc.project(&tree, project)?;
+                let offset = doc.list_offset(&tree);
+                let flow = service_flow(&service);
+                let line = flow.clone();
+                let item = Item::New {
+                    block: Box::new(move |dash, _| format!("{}- {line}", " ".repeat(dash))),
+                    flow,
+                };
+                doc.append(
+                    owner,
+                    "services",
+                    item,
+                    &["blocks", "path", "title"],
+                    offset,
+                )
+            },
+            expect,
+        )
+    }
+
     /// Moves an open activity into the archive with `released` set
     /// (`porter release`). Its lines move as they are, comments included.
     pub fn archive_activity(
@@ -848,6 +922,11 @@ impl RegistryDoc {
             |doc| {
                 let tree = doc.tree()?;
                 let (node, _) = doc.service(&tree, key)?;
+                // The anchor of the entry itself may sit before its span.
+                let whole = line_start(&doc.text, node.start).min(node.start)..node.end;
+                if let Some(name) = anchor_used_outside(&doc.text, whole) {
+                    return Err(EditError::Unsupported(msg::anchor_used_elsewhere(&name)));
+                }
                 let range = skip_properties(&doc.text, node.start)..node.end;
                 drop(tree);
                 doc.text.replace_range(range, &service_flow(&service));

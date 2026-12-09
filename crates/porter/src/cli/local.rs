@@ -464,12 +464,16 @@ pub fn add(
         Err(code) => return code,
     };
     let before = current_warnings(&paths);
+    let log =
+        crate::daemon::supervisor::log_path(&paths.logs, &ServiceKey::new(project, &service.id).0);
+    let id_has_log = log.exists();
     let result = writer::edit(&paths, |doc| {
         Ok(booking::add_service(
             doc,
             project,
             activity,
             service.clone(),
+            id_has_log,
         ))
     });
     match result {
@@ -484,6 +488,9 @@ pub fn add(
                     msg::port_outside_activity(*port, activity, &join(ports))
                 }
                 AddError::PortInUse { port, service } => msg::port_in_use(*port, service),
+                AddError::IdHasLog(id) => {
+                    msg::id_has_log(&ServiceKey::new(project, id).0, log.display())
+                }
                 AddError::Edit(e) => return edit_error(e, err),
             };
             let _ = writeln!(err, "{text}");
@@ -501,6 +508,112 @@ pub fn add(
         let key = ServiceKey::new(project, &service.id);
         let _ = writeln!(out, "{}", msg::added(&key.0, service.port, activity));
         print_warnings(out, &warnings);
+    }
+    ExitCode::Ok
+}
+
+/// How `s` starts, in a line: the command and its folder, or the container.
+fn how_it_starts(s: &Service) -> String {
+    match &s.kind {
+        ServiceKind::Process { cmd, cwd } => msg::starts_with(&cmd.join(" "), cwd.as_deref()),
+        ServiceKind::Docker(DockerTarget::Container(name)) => msg::starts_container(name),
+        ServiceKind::Docker(DockerTarget::Compose { file, service }) => {
+            msg::starts_compose(service, file)
+        }
+        ServiceKind::Reserved => msg::STARTS_NOTHING.into(),
+    }
+}
+
+/// `porter service <project>/<service> … (-- <cmd>… | --container | --compose --service)`:
+/// how one of a project's own services starts (POR-47).
+pub fn service(
+    mut req: crate::registry::service::Request,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> ExitCode {
+    use crate::registry::service::{describe, Outcome, ServiceError};
+
+    let paths = match paths(err) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    let key = ServiceKey::new(&req.project, &req.id);
+    let log_of = |id: &str| {
+        crate::daemon::supervisor::log_path(&paths.logs, &ServiceKey::new(&req.project, id).0)
+    };
+    let log = log_of(&req.id);
+    req.logged = [Some(req.id.clone()), req.new_id.clone()]
+        .into_iter()
+        .flatten()
+        .filter(|id| log_of(id).exists())
+        .collect();
+    let (project, id) = (req.project.clone(), req.id.clone());
+    let before = current_warnings(&paths);
+    let result = writer::edit(&paths, |doc| Ok(describe(doc, req.clone())));
+    let done = match result {
+        Ok(Ok(done)) => done,
+        Ok(Err(e)) => {
+            let text = match &e {
+                ServiceError::NoProject(p) => rmsg::edit_no_project(p),
+                ServiceError::InActivity { activity } => {
+                    msg::service_in_activity(&key.0, &project, activity, &id)
+                }
+                ServiceError::NeedsPort => msg::service_needs_port(&key.0),
+                ServiceError::PortDiffers { port } => msg::service_port_differs(&key.0, *port),
+                ServiceError::Described(current) => {
+                    msg::service_described(&key.0, &how_it_starts(current))
+                }
+                ServiceError::RenameMissing => msg::rename_missing(&key.0),
+                ServiceError::RenameDescribed => msg::rename_described(&key.0),
+                ServiceError::RenameHasLog => msg::rename_has_log(&key.0, log.display()),
+                ServiceError::IdTaken(taken) => rmsg::service_id_duplicate(taken, &project),
+                ServiceError::IdHasLog(new) => {
+                    msg::id_has_log(&ServiceKey::new(&project, new).0, log_of(new).display())
+                }
+                ServiceError::PortBooked {
+                    port,
+                    holder,
+                    activity,
+                } => msg::port_booked_by(*port, holder, activity.as_deref()),
+                ServiceError::Edit(e) => return edit_error(e, err),
+            };
+            let _ = writeln!(err, "{text}");
+            return ExitCode::User;
+        }
+        Err(e) => return write_failed(e, &paths, err),
+    };
+    let warnings = new_warnings(&before, &paths);
+    let outcome = match done.outcome {
+        Outcome::Created => "created",
+        Outcome::Described => "described",
+        Outcome::Replaced => "replaced",
+    };
+    let new_key = ServiceKey::new(&project, &done.service.id);
+    if json {
+        print_json(
+            out,
+            &json!({
+                "project": project,
+                "service": service_json(&project, &done.service),
+                "outcome": outcome,
+                "renamed_from": done.renamed_from.as_ref().map(|old| ServiceKey::new(&project, old).0),
+                "warnings": warnings_json(&warnings),
+            }),
+        );
+    } else {
+        if done.renamed_from.is_some() {
+            let _ = writeln!(out, "{}", msg::renamed(&key.0, &new_key.0));
+        }
+        let how = how_it_starts(&done.service);
+        let line = match done.outcome {
+            Outcome::Created => msg::service_created(&new_key.0, done.service.port, &how),
+            Outcome::Described => msg::service_now(&new_key.0, done.service.port, &how),
+            Outcome::Replaced => msg::service_replaced(&new_key.0, done.service.port, &how),
+        };
+        let _ = writeln!(out, "{line}");
+        print_warnings(out, &warnings);
+        let _ = writeln!(out, "{}", msg::start_it(&new_key.0));
     }
     ExitCode::Ok
 }
@@ -681,16 +794,17 @@ pub fn adopt(
             err,
         );
     }
-    let found = match listening_in(&known, &folder, home.as_deref()) {
+    let listening = match listening_in(&known, &folder, home.as_deref()) {
         Ok(found) => found
             .into_iter()
-            .filter(|f| !skip.contains(&f.port))
+            .filter(|(f, _)| !skip.contains(&f.port))
             .collect::<Vec<_>>(),
         Err(e) => {
             let _ = writeln!(err, "{}", msg::discovery_failed(&e));
             return ExitCode::User;
         }
     };
+    let found: Vec<Found> = listening.iter().map(|(f, _)| f.clone()).collect();
     let before = current_warnings(&paths);
     let created = match writer::create(&paths, &adopt::new_registry_text()) {
         Ok(created) => created,
@@ -720,10 +834,34 @@ pub fn adopt(
         }
     };
     let warnings = new_warnings(&before, &paths);
+    // What listens on each adopted port, as observed: a hint for
+    // `porter service`, never written (POR-47: the process on the port is
+    // often not the command that was typed, `node …/vite` for `npm run dev`).
+    let pids: Vec<u32> = listening.iter().map(|(_, pid)| *pid).collect();
+    let lines: std::collections::BTreeMap<u32, Vec<String>> =
+        crate::daemon::discovery::process::command_lines(&pids)
+            .into_iter()
+            .map(|(pid, cmd)| (pid, mask_secrets(&cmd)))
+            .collect();
+    let observed: Vec<(&Service, Option<&Vec<String>>)> = project
+        .services
+        .iter()
+        .map(|s| {
+            let pid = listening
+                .iter()
+                .find(|(f, _)| f.port == s.port)
+                .map(|(_, p)| p);
+            (s, pid.and_then(|p| lines.get(p)))
+        })
+        .collect();
     if json {
+        let listening: Vec<Value> = observed
+            .iter()
+            .map(|(s, cmd)| json!({ "key": ServiceKey::new(&project.id, &s.id).0, "port": s.port, "cmd": cmd }))
+            .collect();
         print_json(
             out,
-            &json!({ "project": project_json(&project), "created_registry": created, "warnings": warnings_json(&warnings) }),
+            &json!({ "project": project_json(&project), "created_registry": created, "listening": listening, "warnings": warnings_json(&warnings) }),
         );
     } else {
         if created {
@@ -740,6 +878,14 @@ pub fn adopt(
             msg::adopted(&project.id, &join(&project.blocks), &ports.join(", "))
         );
         print_warnings(out, &warnings);
+        if !observed.is_empty() {
+            let _ = writeln!(out, "{}", msg::ADOPT_NEXT);
+            for (s, cmd) in &observed {
+                let key = ServiceKey::new(&project.id, &s.id);
+                let now = cmd.map(|c| c.join(" "));
+                let _ = writeln!(out, "{}", msg::adopt_hint(&key.0, now.as_deref()));
+            }
+        }
     }
     ExitCode::Ok
 }
@@ -845,7 +991,7 @@ fn listening_in(
     known: &Known,
     folder: &std::path::Path,
     home: Option<&std::path::Path>,
-) -> Result<Vec<Found>, String> {
+) -> Result<Vec<(Found, u32)>, String> {
     use crate::daemon::classify::{classify, Class};
     use crate::daemon::discovery::Discovery;
 
@@ -865,10 +1011,13 @@ fn listening_in(
             continue;
         };
         if classify(process, &projects, system_paths, &home) == Class::Project(NEW.to_string()) {
-            found.push(Found {
-                port: l.port,
-                name: process.name.clone(),
-            });
+            found.push((
+                Found {
+                    port: l.port,
+                    name: process.name.clone(),
+                },
+                l.pid,
+            ));
         }
     }
     Ok(found)
@@ -991,4 +1140,107 @@ pub fn migrate(
         );
     }
     ExitCode::Ok
+}
+
+/// Words of an option or variable name that mark its value as a secret.
+const SECRET_WORDS: &[&str] = &[
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "key",
+    "auth",
+    "credential",
+];
+
+fn secret_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|w| name.contains(w))
+}
+
+/// A command line with what may be a secret replaced by `***`, before
+/// `porter adopt` prints it: the value of an option whose name holds a
+/// secret word (`--token=…`, `--token …`), a `KEY=value` word whose key
+/// does, and the user part of a URL (`postgres://user:pass@host`).
+pub(crate) fn mask_secrets(cmd: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(cmd.len());
+    let mut mask_next = false;
+    for word in cmd {
+        if std::mem::take(&mut mask_next) {
+            out.push("***".to_string());
+            continue;
+        }
+        let mut word = word.clone();
+        if let Some((name, _)) = word.split_once('=') {
+            if secret_name(name) {
+                word = format!("{name}=***");
+            }
+        } else if word.starts_with('-') && secret_name(word.trim_start_matches('-')) {
+            mask_next = true;
+        }
+        out.push(mask_url_user(&word));
+    }
+    out
+}
+
+/// `scheme://user:pass@host…` → `scheme://***@host…`, anywhere in `word`.
+fn mask_url_user(word: &str) -> String {
+    let Some(scheme_end) = word.find("://") else {
+        return word.to_string();
+    };
+    let rest_start = scheme_end + 3;
+    let rest = &word[rest_start..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@') {
+        Some(at) => format!("{}***{}", &word[..rest_start], &rest[at..]),
+        None => word.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn secrets_in_a_command_line_are_masked() {
+        for (line, want) in [
+            ("node app --token abc", "node app --token ***"),
+            (
+                "node app --token=abc --port 7601",
+                "node app --token=*** --port 7601",
+            ),
+            (
+                "app --api-key k --db-password=p",
+                "app --api-key *** --db-password=***",
+            ),
+            ("app --Auth x", "app --Auth ***"),
+            (
+                "env API_TOKEN=abc PORT=7601 node",
+                "env API_TOKEN=*** PORT=7601 node",
+            ),
+            (
+                "app postgres://u:p@h:5432/db",
+                "app postgres://***@h:5432/db",
+            ),
+            (
+                "app --db=postgres://u:p@h/db",
+                "app --db=postgres://***@h/db",
+            ),
+            (
+                "git https://tok@example.com/x",
+                "git https://***@example.com/x",
+            ),
+            (
+                "node node_modules/.bin/vite --port 7601",
+                "node node_modules/.bin/vite --port 7601",
+            ),
+            ("app https://example.com/a@b", "app https://example.com/a@b"),
+        ] {
+            assert_eq!(mask_secrets(&words(line)).join(" "), want, "{line}");
+        }
+    }
 }
